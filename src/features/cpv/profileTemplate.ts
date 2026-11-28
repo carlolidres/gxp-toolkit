@@ -307,7 +307,7 @@ function matchKey(line: ProfileTemplateLine, fields: ProfileTemplateField[]): st
   const unique = fields.some((item) => item.source === 'uniqueBatchNo') ? line.values.uniqueBatchNo : ''
   const po = fields.some((item) => item.source === 'poControlNo') ? line.values.poControlNo : ''
   if (unique || po) return `${unique}|${po}`.toLowerCase()
-  const first = fields.find((item) => item.source)
+  const first = fields.find((item): item is ProfileTemplateField & { source: ProfileEntryField } => Boolean(item.source))
   return first ? `${first.source}:${line.values[first.source]}`.toLowerCase() : line.key
 }
 
