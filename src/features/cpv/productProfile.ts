@@ -9,6 +9,8 @@ export function equipmentSheetName(step: string): string {
   return step.trim().replace(/\//g, '-')
 }
 
+export const PROFILE_PROCESS_STAGES = ['GRAN', 'COMP', 'COATED', 'BULK', 'FILLING', 'PKG'] as const
+
 export const PRODUCT_PROFILE_SECTIONS = [
   { id: 'raw-material', label: 'Raw Material' },
   { id: 'packaging-material', label: 'Packaging Material' },
@@ -20,7 +22,7 @@ export const PRODUCT_PROFILE_SECTIONS = [
   { id: 'holding-time', label: 'Holding-Time' },
   { id: 'deviation-report', label: 'Deviation Report' },
   { id: 'product-complaints', label: 'Product Complaints' },
-  { id: 'other-data', label: 'Other Data' },
+  { id: 'other-data', label: 'Product Control Strategy' },
 ] as const
 
 export const PLAIN_PROFILE_SECTIONS = ['holding-time', 'other-data', 'deviation-report', 'product-complaints'] as const
@@ -31,7 +33,7 @@ export function isProductProfileSection(value: string): value is ProductProfileS
   return PRODUCT_PROFILE_SECTIONS.some((section) => section.id === value)
 }
 
-export function productProfilePath(productCode: string, section: ProductProfileSectionId = 'raw-material'): string {
+export function productProfilePath(productCode: string, section: string = 'raw-material'): string {
   return `/cpv/products/${encodeURIComponent(productCode)}/profile/${section}`
 }
 

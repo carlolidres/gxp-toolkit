@@ -7,6 +7,7 @@ import { uniqueApqrProducts } from '../../features/cpv/apqrProductCatalog'
 import { CPV_PRODUCT_ARCHIVED } from '../../features/cpv/cpvLinks'
 import { ensureCpvProductFromApqr, listCpvProducts, reloadCpvStoreFromSession, retireCpvProduct } from '../../features/cpv/cpvService'
 import { isProductProfileSection, PLAIN_PROFILE_SECTIONS, productProfilePath, type ProductProfileSectionId } from '../../features/cpv/productProfile'
+import { customProfileMenu, isCustomProfileSection } from '../../features/cpv/profileTemplate'
 import { SPREADSHEET_FIXTURE_CODE } from '../../features/cpv/spreadsheetTestFixture'
 import { loadProductSectionWorkbook, productSectionHeld, saveProductSectionWorkbook } from '../../features/cpv/productProfileWorkbook'
 import { useCpvLoad } from '../../features/cpv/useCpvData'
@@ -39,7 +40,8 @@ export function CpvProductProfilePage() {
   const { productCode = '', section: sectionParam = '' } = useParams()
   const product = useCpvLoad(() => loadProductByCode(productCode), [productCode])
   const { canEdit } = useMenuPermission('cpv-products')
-  const section: ProductProfileSectionId | null = isProductProfileSection(sectionParam) ? sectionParam : null
+  const known = isProductProfileSection(sectionParam)
+  const section: ProductProfileSectionId | string | null = known || customProfileMenu(productCode, sectionParam) ? sectionParam : null
   const [workbook, setWorkbook] = useState<EquipmentWorkbook | null>(null)
   const [saveState, setSaveState] = useState('Saved')
   const [sheetError, setSheetError] = useState<string | null>(null)
@@ -208,7 +210,7 @@ export function CpvProductProfilePage() {
           }, 400)
         }}
         onError={setSheetError}
-        profileLayout={productCode.trim().toUpperCase() !== SPREADSHEET_FIXTURE_CODE && !(PLAIN_PROFILE_SECTIONS as readonly string[]).includes(section)}
+        profileLayout={productCode.trim().toUpperCase() !== SPREADSHEET_FIXTURE_CODE && !isCustomProfileSection(section) && (section === 'other-data' || !(PLAIN_PROFILE_SECTIONS as readonly string[]).includes(section))}
         profileReport={{
           section,
           client: record.client_owner ?? '',

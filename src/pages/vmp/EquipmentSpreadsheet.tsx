@@ -3,14 +3,16 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { Modal, Tooltip } from 'antd'
 import { Activity, Check, CircleHelp, LineChart, PanelRightClose, PanelRightOpen, Plus, Type, X } from 'lucide-react'
 
-import { addAnalyticalParameterColumn, addAnalyticalSheet, analyticalParameters, analyticalRunChart, addEquipmentBreakerRow, addEquipmentEntryRow, addIpcDataSheet, addIpcSeriesColumn, addProfileMaterial, addStabilityParameterSheet, addStabilityTimepoint, commitStabilityStudy, emptyStabilityStudy, readStabilityStudy, setStabilityParameter, STABILITY_STUDY_FIELDS, stabilityParameterText, ANALYTICAL_STAGES, applyEquipmentProcess, applyIpcDecimals, commitProfileBatch, equipmentColumnBatch, equipmentProcessKind, equipmentRowInUse, equipmentSourceBatches, forgetSheetHistory, IPC_PARAMETER_LABELS, commitIpcParameter, ipcNelsonSignals, ipcRowHeaderLabel, ipcRunChart, ipcRunObservation, ipcResultText, isEquipmentBreakerRow, listSheetHistory, markEquipmentBatch, markPackagingItemNotApplicable, markProfileItemNotApplicable, nameAnalyticalStage, refreshAnalyticalWorkbook, packagingColumnBatch, packagingSupplierChoices, presentEquipmentSheet, profileGridLimits, profileItemNotApplicable, profileSuppliers, readProfileBatch, readProfileHeader, readProfilePackaging, refreshEquipmentWorkbook, refreshIpcWorkbook, refreshPackagingWorkbook, rememberSheetHistory, removeEquipmentBatch, removeEquipmentProfileRow, removeProfileMaterial, removeProfileSupplier, restorePackagingItem, restoreProfileItemCode, saveRawProfileBatch, writeAnalyticalParameter, writeEquipmentName, writePackagingControlNos, writeProfileControlNos, writeProfileHeader, writeProfilePackaging, type IpcRunChart, type ProfileBatchEntry, type ProfileMaterialEntry, type ProfilePackagingEntry, type ProfilePoEntry, type SheetHistoryEntry, type StabilityStudy } from '../../features/cpv/productProfileWorkbook'
+import { addAnalyticalParameterColumn, addAnalyticalSheet, analyticalParameters, analyticalRunChart, addEquipmentBreakerRow, addEquipmentEntryRow, addOtherDataBreakerRow, addOtherDataStepRow, isOtherDataBreakerRow, otherDataGridLimits, presentOtherDataSheet, addIpcDataSheet, addIpcSeriesColumn, addProfileMaterial, addStabilityParameterSheet, addStabilityTimepoint, commitStabilityStudy, emptyStabilityStudy, readStabilityStudy, setStabilityParameter, STABILITY_STUDY_FIELDS, stabilityParameterText, ANALYTICAL_STAGES, applyEquipmentProcess, applyIpcDecimals, commitProfileBatch, equipmentColumnBatch, equipmentProcessKind, equipmentRowInUse, equipmentSourceBatches, forgetSheetHistory, IPC_PARAMETER_LABELS, commitIpcParameter, ipcNelsonSignals, ipcRowHeaderLabel, ipcRunChart, ipcRunObservation, ipcResultText, isEquipmentBreakerRow, listSheetHistory, markEquipmentBatch, markPackagingItemNotApplicable, markProfileItemNotApplicable, nameAnalyticalStage, refreshAnalyticalWorkbook, packagingColumnBatch, packagingSupplierChoices, presentEquipmentSheet, profileGridLimits, profileItemNotApplicable, profileSuppliers, readProfileBatch, readProfileHeader, readProfilePackaging, refreshEquipmentWorkbook, refreshIpcWorkbook, refreshPackagingWorkbook, rememberSheetHistory, removeEquipmentBatch, removeEquipmentProfileRow, removeProfileMaterial, removeProfileSupplier, restorePackagingItem, restoreProfileItemCode, saveRawProfileBatch, writeAnalyticalParameter, writeEquipmentName, writePackagingControlNos, writeProfileControlNos, writeProfileHeader, writeProfilePackaging, type IpcRunChart, type ProfileBatchEntry, type ProfileMaterialEntry, type ProfileMoEntry, type ProfilePackagingEntry, type ProfilePoEntry, type SheetHistoryEntry, type StabilityStudy } from '../../features/cpv/productProfileWorkbook'
+import { commitProfileTemplate, customProfileMenu, defaultProfileTemplate, loadProfileTemplate, saveProfileTemplate, templateProfileSection } from '../../features/cpv/profileTemplate'
 import { listApqrClientNames } from '../../features/apqr/apqrService'
 import { appendCpvAudit } from '../../features/cpv/cpvAudit'
 import { listCpvProducts, reloadCpvStoreFromSession } from '../../features/cpv/cpvService'
 import { stabilityScale, stabilityTimeTicks, stabilityTrend, type StabilityForecast, type StabilityPoint, type StabilityTrend } from '../../features/cpv/stabilityForecast'
 import type { CpvProduct } from '../../features/cpv/types'
 import { ProfilePrintDialog } from './ProfilePrintDialog'
-import { EQUIPMENT_PROCESS_FORMS } from '../../features/cpv/productProfile'
+import { ProfileTemplateDialog } from '../cpv/ProfileTemplateDialog'
+import { EQUIPMENT_PROCESS_FORMS, PROFILE_PROCESS_STAGES } from '../../features/cpv/productProfile'
 import { workbookToXlsx, xlsxToWorkbook } from '../../features/vmp/workbookXlsx'
 import { AUXILIARY_SHEET, MASTERLIST_SHEET, equipmentRecordFromSheet, loadEquipmentMasterlist, saveEquipmentReturn } from '../../features/vmp/equipmentMasterlist'
 import { equipmentProfileLabel } from '../../features/vmp/equipmentReport'
@@ -223,6 +225,8 @@ export function EquipmentSpreadsheet({
   const [packagingRow, setPackagingRow] = useState<number | null>(null)
   const [equipmentPick, setEquipmentPick] = useState<{ row: number; column: number } | null>(null)
   const [equipmentAddAt, setEquipmentAddAt] = useState<{ top: number; left: number } | null>(null)
+  const [otherDataAddAt, setOtherDataAddAt] = useState<{ top: number; left: number } | null>(null)
+  const [templateOpen, setTemplateOpen] = useState(false)
   const [equipmentUse, setEquipmentUse] = useState<{ row: number; column: number } | null>(null)
   const [equipmentHold, setEquipmentHold] = useState('')
   const [ipcColumn, setIpcColumn] = useState<number | null>(null)
@@ -233,6 +237,9 @@ export function EquipmentSpreadsheet({
   const [stageChoice, setStageChoice] = useState<(typeof ANALYTICAL_STAGES)[number] | 'Other'>('Bulk')
   const [stageOther, setStageOther] = useState('')
   const [stageControl, setStageControl] = useState<'mo' | 'po'>('mo')
+  const [processChoice, setProcessChoice] = useState<(typeof PROFILE_PROCESS_STAGES)[number] | 'OTHER'>('GRAN')
+  const [processOther, setProcessOther] = useState('')
+  const [processSheetId, setProcessSheetId] = useState<string | null>(null)
   const [parameterColumn, setParameterColumn] = useState<number | null>(null)
   const [deleteAsk, setDeleteAsk] = useState<{ kind: 'row' | 'column'; index: number } | null>(null)
   const [deleteReason, setDeleteReason] = useState('')
@@ -260,12 +267,21 @@ export function EquipmentSpreadsheet({
   const zoomRef = useRef(zoom)
   zoomRef.current = zoom
 
-  const profileLimits = profileLayout ? profileGridLimits(sheet) : null
   const packagingLayout = profileReport?.section === 'packaging-material'
   const equipmentLayout = profileReport?.section === 'equipment'
   const ipcLayout = profileReport?.section === 'in-process-control'
   const analyticalLayout = profileReport?.section === 'analytical-report'
   const stabilityLayout = profileReport?.section === 'stability'
+  const otherDataLayout = profileReport?.section === 'other-data'
+  const templateLayout = templateProfileSection(profileReport?.section ?? '')
+  const rawMaterialLayout = profileReport?.section === 'raw-material'
+  const templateSheetId = templateLayout ? sheet.id : ''
+  useEffect(() => {
+    if (!templateSheetId || readOnly) return
+    const hasBody = Object.entries(sheet.cells).some(([key, value]) => Number(key.split(':')[0]) >= 1 && String(value ?? '').trim())
+    if (!hasBody) setTemplateOpen(true)
+  }, [templateSheetId, readOnly])
+  const profileLimits = otherDataLayout ? otherDataGridLimits(sheet) : profileLayout ? profileGridLimits(sheet) : null
   const rowLimit = profileLimits?.rows ?? sheet.rowCount
   const colLimit = profileLimits?.columns ?? sheet.columnCount
   const rowSizeList = useMemo(
@@ -614,11 +630,17 @@ export function EquipmentSpreadsheet({
     const previous = raw(row, column)
     if (previous === value) return
     const headerRows = equipmentProcessKind(sheet.name).packaging ? 5 : 4
-    const shaped = equipmentLayout && (isEquipmentBreakerRow(sheet, row) || row === headerRows - 1) ? value.toUpperCase() : value
+    const shaped = equipmentLayout && (isEquipmentBreakerRow(sheet, row) || row === headerRows - 1)
+      ? value.toUpperCase()
+      : otherDataLayout && isOtherDataBreakerRow(sheet, row)
+        ? value.toUpperCase()
+        : value
     try {
       changeGrouped((item) => {
         const written = setCellValue(item, row, column, shaped)
-        return equipmentLayout && item.snippets?.['profile-section'] === 'equipment' ? presentEquipmentSheet(written) : written
+        if (equipmentLayout && item.snippets?.['profile-section'] === 'equipment') return presentEquipmentSheet(written)
+        if (otherDataLayout) return presentOtherDataSheet(written)
+        return written
       }, {
         action: 'CELL_UPDATED',
         range: addressLabel(row, column),
@@ -1499,6 +1521,7 @@ export function EquipmentSpreadsheet({
       }
       return false
     }
+    if (otherDataLayout) return false
     if (column === 0 && row >= 2) {
       openBatch(readProfileBatch(sheet, row), row)
       return true
@@ -1789,7 +1812,7 @@ export function EquipmentSpreadsheet({
             background: paintedFill(style?.fill, covers(selection, row, column)),
             color: style?.color,
             fontSize: style?.fontSize,
-            cursor: (equipmentLayout && (((column === 0 && row >= (equipmentProcessKind(sheet.name).packaging ? 5 : 4) && !isEquipmentBreakerRow(sheet, row)) || (column >= 1 && row >= (equipmentProcessKind(sheet.name).packaging ? 5 : 4) && !isEquipmentBreakerRow(sheet, row) && Boolean(sheet.cells[`${row}:0`]?.trim()))) || (column >= 1 && row < (equipmentProcessKind(sheet.name).packaging ? 3 : 2)))) || (packagingLayout && ((row <= 2 && column >= 1) || row >= 4) && column < (profileLimits?.columns ?? 0)) || (ipcLayout && ((column >= 2 && row < 3) || (row >= 5 && column <= 1))) || (profileLimits && !packagingLayout && !equipmentLayout && !ipcLayout && !analyticalLayout && !stabilityLayout && ((column === 0 && row >= 2) || (row === 0 && column === 1) || (row >= 2 && column >= 1 && column < profileLimits.columns))) || (analyticalLayout && ((row < 3 && column >= 5) || (row >= 3 && column <= 4))) || (stabilityLayout && column >= 1 && row <= 1) ? 'pointer' : undefined,
+            cursor: (equipmentLayout && (((column === 0 && row >= (equipmentProcessKind(sheet.name).packaging ? 5 : 4) && !isEquipmentBreakerRow(sheet, row)) || (column >= 1 && row >= (equipmentProcessKind(sheet.name).packaging ? 5 : 4) && !isEquipmentBreakerRow(sheet, row) && Boolean(sheet.cells[`${row}:0`]?.trim()))) || (column >= 1 && row < (equipmentProcessKind(sheet.name).packaging ? 3 : 2)))) || (packagingLayout && ((row <= 2 && column >= 1) || row >= 4) && column < (profileLimits?.columns ?? 0)) || (ipcLayout && ((column >= 2 && row < 3) || (row >= 5 && column <= 1))) || (profileLimits && !packagingLayout && !equipmentLayout && !ipcLayout && !analyticalLayout && !stabilityLayout && !otherDataLayout && ((column === 0 && row >= 2) || (row === 0 && column === 1) || (row >= 2 && column >= 1 && column < profileLimits.columns))) || (analyticalLayout && ((row < 3 && column >= 5) || (row >= 3 && column <= 4))) || (stabilityLayout && column >= 1 && row <= 1) ? 'pointer' : undefined,
             borderTop: style?.borderTop ? `1px ${style.borderStyle ?? 'solid'} ${style.borderColor ?? '#202124'}` : undefined,
             borderRight: style?.borderRight ? `1px ${style.borderStyle ?? 'solid'} ${style.borderColor ?? '#202124'}` : undefined,
             borderBottom: style?.borderBottom ? `1px ${style.borderStyle ?? 'solid'} ${style.borderColor ?? '#202124'}` : undefined,
@@ -2344,7 +2367,7 @@ export function EquipmentSpreadsheet({
                 +
               </button>
             ) : null}
-            {profileLayout && !readOnly && !packagingLayout && !equipmentLayout && !ipcLayout && !analyticalLayout && !stabilityLayout ? (
+            {profileLayout && !readOnly && !otherDataLayout && !packagingLayout && !equipmentLayout && !ipcLayout && !analyticalLayout && !stabilityLayout ? (
               <button
                 type="button"
                 className="eq-profile-add eq-profile-pin"
@@ -2391,6 +2414,21 @@ export function EquipmentSpreadsheet({
                 onClick={(event) => {
                   const rect = event.currentTarget.getBoundingClientRect()
                   setEquipmentAddAt({ top: rect.bottom + 4, left: rect.left })
+                }}
+              >
+                +
+              </button>
+            ) : null}
+            {otherDataLayout && !readOnly ? (
+              <button
+                type="button"
+                className="eq-profile-add eq-profile-pin"
+                aria-label="Add other data row"
+                style={{ top: placeY(rowLimit - 1, rowLimit - 1 < (sheet.freezeRows || 0)) + rowSize(rowLimit - 1) + 4, left: 12 }}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect()
+                  setOtherDataAddAt({ top: rect.bottom + 4, left: rect.left })
                 }}
               >
                 +
@@ -2444,7 +2482,7 @@ export function EquipmentSpreadsheet({
                 +
               </button>
             ) : null}
-            {profileLayout && !readOnly && !packagingLayout && !equipmentLayout && !ipcLayout && !analyticalLayout && !stabilityLayout ? (
+            {profileLayout && !readOnly && !otherDataLayout && !packagingLayout && !equipmentLayout && !ipcLayout && !analyticalLayout && !stabilityLayout ? (
               <button
                 type="button"
                 className="eq-profile-add eq-profile-pin"
@@ -2487,7 +2525,7 @@ export function EquipmentSpreadsheet({
           <div className="eq-canvas">
             {cells}
           </div>
-          {profileLayout && !readOnly && !packagingLayout && !equipmentLayout && !ipcLayout && !analyticalLayout && !stabilityLayout ? (
+          {profileLayout && !readOnly && !otherDataLayout && !packagingLayout && !equipmentLayout && !ipcLayout && !analyticalLayout && !stabilityLayout ? (
             <>
               {Array.from({ length: (colLimit - 3) / 2 }, (_, index) => {
                 const column = 3 + index * 2
@@ -2528,6 +2566,9 @@ export function EquipmentSpreadsheet({
         </div>
       </div>
       <div className="eq-footer">
+        {templateLayout && !readOnly ? (
+          <button type="button" className="eq-holding-apply" onClick={() => setTemplateOpen(true)}>Customize template</button>
+        ) : null}
         {hideSheetTabs ? null : <button type="button" className="eq-tab-nav" aria-label="Previous worksheet" onClick={() => tabsRef.current?.scrollBy({ left: -160, behavior: 'smooth' })}>‹</button>}
         {hideSheetTabs ? null : <button type="button" className="eq-tab-nav" aria-label="Next worksheet" onClick={() => tabsRef.current?.scrollBy({ left: 160, behavior: 'smooth' })}>›</button>}
         {hideSheetTabs ? null : <div className="eq-tabs" ref={tabsRef} role="tablist" aria-label="Worksheets">
@@ -2550,10 +2591,16 @@ export function EquipmentSpreadsheet({
                   setSelectedIds([item.id])
                 }
                 onChange({ ...workbook, activeSheetId: item.id }, null)
+                if (rawMaterialLayout && !readOnly && !event.metaKey && !event.ctrlKey) {
+                  const preset = PROFILE_PROCESS_STAGES.find((choice) => choice === item.name)
+                  setProcessChoice(preset ?? 'OTHER')
+                  setProcessOther(preset || /^sheet\d+$/i.test(item.name) ? '' : item.name)
+                  setProcessSheetId(item.id)
+                }
               }}
               title={analyticalLayout ? 'Choose Bulk, Compressed, Cores, Coated, Afterfill, or Other' : undefined}
               onDoubleClick={() => {
-                if (readOnly || !allowNewSheet || ipcLayout) return
+                if (readOnly || !allowNewSheet || ipcLayout || rawMaterialLayout) return
                 setSelectedIds([item.id])
                 if (analyticalLayout) {
                   openAnalyticalStage(item)
@@ -2729,6 +2776,27 @@ export function EquipmentSpreadsheet({
               setEquipmentAddAt(null)
               guard(() => apply(
                 { ...workbook, sheets: workbook.sheets.map((item) => (item.id === sheet.id ? addEquipmentBreakerRow(sheet) : item)) },
+                { action: 'CELL_UPDATED', range: null, oldValue: null, newValue: 'Breaker row' },
+              ))
+            }}>Breaker row</button>
+          </div>
+        </>
+      ) : null}
+      {otherDataAddAt ? (
+        <>
+          <div className="eq-profile-backdrop" onClick={() => setOtherDataAddAt(null)} />
+          <div className="eq-equipment-add-menu" role="menu" style={{ top: otherDataAddAt.top, left: otherDataAddAt.left }}>
+            <button type="button" onClick={() => {
+              setOtherDataAddAt(null)
+              guard(() => apply(
+                { ...workbook, sheets: workbook.sheets.map((item) => (item.id === sheet.id ? addOtherDataStepRow(sheet) : item)) },
+                { action: 'CELL_UPDATED', range: null, oldValue: null, newValue: 'Step row' },
+              ))
+            }}>Step row</button>
+            <button type="button" onClick={() => {
+              setOtherDataAddAt(null)
+              guard(() => apply(
+                { ...workbook, sheets: workbook.sheets.map((item) => (item.id === sheet.id ? addOtherDataBreakerRow(sheet) : item)) },
                 { action: 'CELL_UPDATED', range: null, oldValue: null, newValue: 'Breaker row' },
               ))
             }}>Breaker row</button>
@@ -3011,6 +3079,30 @@ export function EquipmentSpreadsheet({
           }}
         />
       ) : null}
+      {templateOpen && profileReport ? (
+        <ProfileTemplateDialog
+          key={profileReport.section}
+          title={profileReport.section === 'holding-time' ? 'Holding-time template' : profileReport.section === 'deviation-report' ? 'Deviation Report template' : profileReport.section === 'product-complaints' ? 'Product Complaints template' : `${customProfileMenu(profileReport.productCode, profileReport.section)?.label ?? 'Menu'} template`}
+          initial={loadProfileTemplate(profileReport.productCode, profileReport.section) ?? defaultProfileTemplate(profileReport.section)}
+          batches={equipmentSourceBatches(profileReport.productCode)}
+          onClose={() => setTemplateOpen(false)}
+          onApply={(template) => {
+            const batches = equipmentSourceBatches(profileReport.productCode)
+            if (!batches.length) {
+              saveProfileTemplate(profileReport.productCode, profileReport.section, template)
+              onError('Add the batches on Raw Material first.')
+              return
+            }
+            const committed = commitProfileTemplate(sheet, batches, template)
+            saveProfileTemplate(profileReport.productCode, profileReport.section, committed.template)
+            guard(() => apply(
+              { ...workbook, sheets: workbook.sheets.map((item) => (item.id === sheet.id ? committed.sheet : item)) },
+              { action: 'CELL_UPDATED', range: profileReport.section, oldValue: null, newValue: 'Template applied' },
+            ))
+            setTemplateOpen(false)
+          }}
+        />
+      ) : null}
       {batchOpen ? (
         <ProfileBatchDialog
           key={batchInitial?.uniqueBatchNo || (batchTarget ?? 'next')}
@@ -3186,6 +3278,48 @@ export function EquipmentSpreadsheet({
           ) : null}
         </fieldset>
       </Modal>
+      {processSheetId ? (
+        <Modal
+          title="Sheet process"
+          open
+          okText="Save"
+          onCancel={() => setProcessSheetId(null)}
+          onOk={() => {
+            const name = processChoice === 'OTHER' ? processOther.trim() : processChoice
+            if (!name) {
+              onError('Enter a name for Other.')
+              return
+            }
+            try {
+              const next = renameSheet(workbook, processSheetId, name)
+              guard(() => apply(next, { action: 'SHEET_RENAMED', range: name, oldValue: workbook.sheets.find((item) => item.id === processSheetId)?.name ?? null, newValue: name }))
+              setProcessSheetId(null)
+            } catch (err) {
+              onError(err instanceof Error ? err.message : 'The sheet name could not be saved.')
+            }
+          }}
+        >
+          <fieldset className="m-0 grid gap-2 border-0 p-0">
+            <legend className="mb-2 text-sm text-slate-700">Choose the process for this sheet.</legend>
+            {PROFILE_PROCESS_STAGES.map((choice) => (
+              <label key={choice} className="flex items-center gap-2 text-sm">
+                <input type="radio" name="profile-process" checked={processChoice === choice} onChange={() => setProcessChoice(choice)} />
+                {choice}
+              </label>
+            ))}
+            <label className="flex items-center gap-2 text-sm">
+              <input type="radio" name="profile-process" checked={processChoice === 'OTHER'} onChange={() => setProcessChoice('OTHER')} />
+              OTHER
+            </label>
+            {processChoice === 'OTHER' ? (
+              <label className="grid gap-1 text-sm">
+                <LabelHint label="Other name" hint="Enter the name for this sheet." />
+                <input aria-label="Other process" value={processOther} required onChange={(event) => setProcessOther(event.target.value)} />
+              </label>
+            ) : null}
+          </fieldset>
+        </Modal>
+      ) : null}
       {analyticalLayout ? (
         <AnalyticalTrendPanel sheet={sheet} open={ipcPanelOpen} onToggle={() => setIpcPanelOpen((open) => !open)} />
       ) : null}
@@ -3222,12 +3356,8 @@ function LabelHint({ label, hint }: { label: string; hint: string }) {
     <span className="eq-field-label">
       {label}
       <Tooltip title={hint}>
-        <button type="button" className="eq-field-info" aria-label={hint}>
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-            <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.25" />
-            <circle cx="8" cy="4.7" r="0.8" fill="currentColor" />
-            <path d="M8 7.1v4.2" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" />
-          </svg>
+        <button type="button" className="eq-field-info" aria-label={`Help for ${label}`}>
+          <CircleHelp size={14} aria-hidden />
         </button>
       </Tooltip>
     </span>
@@ -3277,15 +3407,78 @@ function EquipmentIdentifyDialog({ onSave, onCancel }: { onSave: (name: string) 
 }
 
 function blankPo(): ProfilePoEntry {
-  return { poControlNo: '', productCode: '', sku: '' }
+  return {
+    poControlNo: '',
+    productCode: '',
+    sku: '',
+    packSize: '',
+    bomVersion: '',
+    poNumber: '',
+    manufacturingDate: '',
+    expiryDate: '',
+    quantityRequired: '',
+    dateCommenced: '',
+    dateFinished: '',
+    specsDate: '',
+    revisionNo: '',
+    tdReference: '',
+    productDescription: '',
+    actualYield: '',
+    yieldRequirement: '',
+    revisionReason: '',
+    referenceProcedure: '',
+  }
+}
+
+function packSku(line: ProfilePoEntry): string {
+  return (line.packSize || line.sku).trim()
 }
 
 function initialOrders(initial?: ProfileBatchEntry): ProfilePoEntry[] {
-  if (initial?.orders?.length) return initial.orders.map((line) => ({ ...line }))
-  if (initial && (initial.poControlNo || initial.productCode || initial.sku)) {
-    return [{ poControlNo: initial.poControlNo, productCode: initial.productCode, sku: initial.sku }]
+  const lines = initial?.orders?.length
+    ? initial.orders.map((line) => ({ ...blankPo(), ...line }))
+    : initial && (initial.poControlNo || initial.productCode || initial.sku)
+      ? [{ ...blankPo(), poControlNo: initial.poControlNo, productCode: initial.productCode, sku: initial.sku }]
+      : [blankPo()]
+  return lines.map((line, index) => {
+    const pack = packSku(line)
+    return {
+      ...line,
+      packSize: pack,
+      sku: pack,
+      referenceProcedure: line.referenceProcedure || (index === 0 ? initial?.referenceProcedure ?? '' : ''),
+    }
+  })
+}
+
+function blankMo(): ProfileMoEntry {
+  return {
+    moControlNo: '',
+    batchSize: '',
+    moReference: '',
+    masterRef: '',
+    revisionNo: '',
+    revisionReason: '',
+    dateStarted: '',
+    dateFinished: '',
   }
-  return [blankPo()]
+}
+
+function initialManufacturingOrders(initial?: ProfileBatchEntry): ProfileMoEntry[] {
+  if (initial?.manufacturingOrders?.length) return initial.manufacturingOrders.map((line) => ({ ...blankMo(), ...line }))
+  if (initial && (initial.moControlNo || initial.batchSize || initial.moReference || initial.masterRef || initial.revisionNo || initial.revisionReason || initial.dateStarted || initial.dateFinished)) {
+    return [{
+      moControlNo: initial.moControlNo,
+      batchSize: initial.batchSize ?? '',
+      moReference: initial.moReference ?? '',
+      masterRef: initial.masterRef ?? '',
+      revisionNo: initial.revisionNo ?? '',
+      revisionReason: initial.revisionReason ?? '',
+      dateStarted: initial.dateStarted ?? '',
+      dateFinished: initial.dateFinished ?? '',
+    }]
+  }
+  return [blankMo()]
 }
 
 function shownMonth(value: string): string {
@@ -3382,7 +3575,7 @@ function StabilityStudyDialog({ initial, onCancel, onSave }: { initial: Stabilit
   }
   return (
     <form
-      className="eq-profile-dialog eq-batch-dialog"
+      className="eq-profile-dialog eq-batch-dialog eq-batch-entry"
       role="dialog"
       aria-label="Stability study"
       onSubmit={(event) => {
@@ -3395,10 +3588,20 @@ function StabilityStudyDialog({ initial, onCancel, onSave }: { initial: Stabilit
       }}
       onKeyDown={(event) => { if (event.key === 'Escape') onCancel() }}
     >
-      <header className="flex items-center justify-between gap-3">
-        <h2>Stability study</h2>
-        <DialogHelp label="About this stability study" text="The column shows the PO Control No. The other details stay with this column." />
-      </header>
+      <div className="eq-batch-freeze">
+        <div className="eq-batch-freeze-bar">
+          <header className="flex flex-col gap-1">
+            <h2>Stability study</h2>
+            <p className="m-0 text-sm text-slate-500">The column shows the PO Control No. The other details stay with this column and remain editable.</p>
+          </header>
+          <div className="eq-profile-dialog-actions">
+            <button type="button" className="eq-batch-cancel" onClick={onCancel}>Cancel</button>
+            <button type="submit" className="eq-batch-save">Save</button>
+          </div>
+        </div>
+        {error ? <p className="eq-banner">{error}</p> : null}
+      </div>
+      <div className="eq-batch-pane">
       {STABILITY_STUDY_FIELDS.map(([key, label]) => {
         const shown = stabilityFieldLabel(key, label)
         if (key === 'client') {
@@ -3456,10 +3659,6 @@ function StabilityStudyDialog({ initial, onCancel, onSave }: { initial: Stabilit
           </label>
         )
       })}
-      {error ? <p className="eq-banner">{error}</p> : null}
-      <div className="eq-profile-dialog-actions">
-        <button type="button" className="eq-batch-cancel" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="eq-batch-save">Save</button>
       </div>
     </form>
   )
@@ -3675,7 +3874,12 @@ function StabilityTrendPanel({ sheet, open, onToggle }: { sheet: EquipmentSheet;
   )
 }
 
+function indexedLabel(label: string, index: number, total: number): string {
+  return total > 1 ? `${label} ${index + 1}` : label
+}
+
 function ProfileBatchDialog({ initial, onCancel, onSave }: { initial?: ProfileBatchEntry; onCancel: () => void; onSave: (entry: ProfileBatchEntry) => void }) {
+  const [tab, setTab] = useState<'general' | 'mo' | 'po'>('general')
   const [entry, setEntry] = useState<ProfileBatchEntry>(initial ?? {
     uniqueBatchNo: '',
     moControlNo: '',
@@ -3686,85 +3890,220 @@ function ProfileBatchDialog({ initial, onCancel, onSave }: { initial?: ProfileBa
     expDate: '',
     fgReleasedDate: '',
   })
+  const [manufacturingOrders, setManufacturingOrders] = useState<ProfileMoEntry[]>(initialManufacturingOrders(initial))
   const [orders, setOrders] = useState<ProfilePoEntry[]>(initialOrders(initial))
   const [error, setError] = useState('')
+  function updateMo(index: number, patch: Partial<ProfileMoEntry>) {
+    setManufacturingOrders(manufacturingOrders.map((line, lineIndex) => (lineIndex === index ? { ...line, ...patch } : line)))
+  }
   function updateOrder(index: number, patch: Partial<ProfilePoEntry>) {
     setOrders(orders.map((line, lineIndex) => (lineIndex === index ? { ...line, ...patch } : line)))
   }
   function submit(event: FormEvent) {
     event.preventDefault()
+    const savedOrders = orders.map((line) => {
+      const pack = packSku(line)
+      return { ...line, packSize: pack, sku: pack }
+    })
     if (!entry.uniqueBatchNo.trim()) {
+      setTab('general')
       setError('Unique Batch No. is required.')
       return
     }
-    if (!entry.moControlNo.trim()) {
+    if (manufacturingOrders.some((line) => !line.moControlNo.trim())) {
+      setTab('mo')
       setError('MO Control No. is required.')
       return
     }
-    if (orders.some((line) => !line.poControlNo.trim() || !line.productCode.trim() || !line.sku.trim())) {
-      setError('PO Control No., Product Code, and SKU are required.')
+    if (savedOrders.some((line) => !line.poControlNo.trim() || !line.productCode.trim() || !line.sku.trim())) {
+      setTab('po')
+      setError('PO Control No., Product Code, and Pack Size/SKU are required.')
       return
     }
-    const first = orders[0] ?? blankPo()
-    onSave({ ...entry, ...first, orders })
+    const firstMo = manufacturingOrders[0] ?? blankMo()
+    const first = savedOrders[0] ?? blankPo()
+    onSave({
+      ...entry,
+      ...first,
+      ...firstMo,
+      uniqueBatchNo: entry.uniqueBatchNo,
+      mfgDate: entry.mfgDate,
+      expDate: entry.expDate,
+      fgReleasedDate: entry.fgReleasedDate,
+      referenceProcedure: entry.referenceProcedure ?? '',
+      manufacturingOrders,
+      orders: savedOrders,
+    })
   }
+  const tabs = [
+    ['general', 'General'],
+    ['mo', 'MO'],
+    ['po', 'PO'],
+  ] as const
   return (
-    <form className="eq-profile-dialog eq-batch-dialog" role="dialog" aria-label="Add batch" onSubmit={submit} onKeyDown={(event) => { if (event.key === 'Escape') onCancel() }}>
-      <header className="flex flex-col gap-1">
-        <h2>Add batch</h2>
-        <p className="m-0 text-sm text-slate-500">Unique batch, control numbers, procedure, and manufacturing dates.</p>
-      </header>
-      <label>
-        Unique Batch No.
-        <input aria-label="Unique Batch No." value={entry.uniqueBatchNo} required onChange={(event) => setEntry({ ...entry, uniqueBatchNo: event.target.value })} />
-      </label>
-      <label>
-        MO Control No.
-        <input aria-label="MO Control No." value={entry.moControlNo} required onChange={(event) => setEntry({ ...entry, moControlNo: event.target.value })} />
-      </label>
-      {orders.map((line, index) => (
-        <div className="eq-po-group" key={index}>
-          <label>
-            PO Control No.
-            <input aria-label={orders.length > 1 ? `PO Control No. ${index + 1}` : 'PO Control No.'} value={line.poControlNo} required onChange={(event) => updateOrder(index, { poControlNo: event.target.value })} />
-          </label>
-          <label>
-            <LabelHint label="Product Code" hint="Enter the Product Code from the specific PO." />
-            <input aria-label={orders.length > 1 ? `Product Code ${index + 1}` : 'Product Code'} value={line.productCode} required onChange={(event) => updateOrder(index, { productCode: event.target.value })} />
-          </label>
-          <label>
-            <LabelHint label="SKU" hint="The SKU is specific to its respective PO." />
-            <input aria-label={orders.length > 1 ? `SKU ${index + 1}` : 'SKU'} value={line.sku} required onChange={(event) => updateOrder(index, { sku: event.target.value })} />
-          </label>
+    <form className="eq-profile-dialog eq-batch-dialog eq-batch-entry" role="dialog" aria-label="Add batch" onSubmit={submit} onKeyDown={(event) => { if (event.key === 'Escape') onCancel() }}>
+      <div className="eq-batch-freeze">
+        <div className="eq-batch-freeze-bar">
+          <header className="flex flex-col gap-1">
+            <h2>Add batch</h2>
+            <p className="m-0 text-sm text-slate-500">General information, manufacturing orders, and purchase orders.</p>
+          </header>
+          <div className="eq-profile-dialog-actions">
+            <button type="button" className="eq-batch-cancel" onClick={onCancel}>Cancel</button>
+            <button type="submit" className="eq-batch-save">Add</button>
+          </div>
         </div>
-      ))}
-      <button type="button" className="eq-batch-add" onClick={() => setOrders([...orders, blankPo()])}>
-        <Plus size={16} aria-hidden /> Add PO
-      </button>
-      <label>
-        Reference Control Procedure
-        <textarea aria-label="Reference Control Procedure" value={entry.referenceProcedure ?? ''} onChange={(event) => setEntry({ ...entry, referenceProcedure: event.target.value })} />
-      </label>
-      <label>
-        Batch Size
-        <input aria-label="Batch Size" value={entry.batchSize ?? ''} onChange={(event) => setEntry({ ...entry, batchSize: event.target.value })} />
-      </label>
-      <label>
-        Mfg. Date (MMM YYYY)
-        <input aria-label="Mfg. Date" type="month" value={monthInputValue(entry.mfgDate)} onChange={(event) => setEntry({ ...entry, mfgDate: event.target.value })} />
-      </label>
-      <label>
-        Exp Date (MMM YYYY)
-        <input aria-label="Exp Date" type="month" value={monthInputValue(entry.expDate)} onChange={(event) => setEntry({ ...entry, expDate: event.target.value })} />
-      </label>
-      <label>
-        FG Released Date (DD MMM YYYY)
-        <input aria-label="FG Released Date" type="date" value={entry.fgReleasedDate} onChange={(event) => setEntry({ ...entry, fgReleasedDate: event.target.value })} />
-      </label>
-      {error ? <p className="eq-banner">{error}</p> : null}
-      <div className="eq-profile-dialog-actions">
-        <button type="button" className="eq-batch-cancel" onClick={onCancel}>Cancel</button>
-        <button type="submit" className="eq-batch-save">Add</button>
+        {error ? <p className="eq-banner">{error}</p> : null}
+        <div className="eq-batch-tabs" role="tablist" aria-label="Batch information">
+          {tabs.map(([id, label]) => (
+            <button key={id} type="button" role="tab" className={`eq-batch-tab${tab === id ? ' is-selected' : ''}`} aria-selected={tab === id} onClick={() => setTab(id)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="eq-batch-pane" role="tabpanel">
+        {tab === 'general' ? (
+          <>
+            <label>
+              Unique Batch No.
+              <input aria-label="Unique Batch No." value={entry.uniqueBatchNo} required onChange={(event) => setEntry({ ...entry, uniqueBatchNo: event.target.value })} />
+            </label>
+            <label>
+              FG Released Date (DD MMM YYYY)
+              <input aria-label="FG Released Date" type="date" value={entry.fgReleasedDate} onChange={(event) => setEntry({ ...entry, fgReleasedDate: event.target.value })} />
+            </label>
+            <h3 className="eq-batch-section">Analytical Report</h3>
+            <label>
+              <LabelHint label="Reference Control Procedure" hint="Reference Control Procedure of the Analytical Report FG Release Specification." />
+              <textarea aria-label="Reference Control Procedure" value={entry.referenceProcedure ?? ''} onChange={(event) => setEntry({ ...entry, referenceProcedure: event.target.value })} />
+            </label>
+          </>
+        ) : null}
+        {tab === 'mo' ? (
+          <>
+            {manufacturingOrders.map((line, index) => (
+              <div className="eq-batch-set" key={index}>
+                {manufacturingOrders.length > 1 ? <div className="eq-batch-set-head"><h3>MO {index + 1}</h3>{index > 0 ? <button type="button" className="eq-batch-add" onClick={() => setManufacturingOrders(manufacturingOrders.filter((_, lineIndex) => lineIndex !== index))}>Remove</button> : null}</div> : null}
+                <label>
+                  MO Control No.
+                  <input aria-label={indexedLabel('MO Control No.', index, manufacturingOrders.length)} value={line.moControlNo} required onChange={(event) => updateMo(index, { moControlNo: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Batch Size" hint="800,000 LOZENGES (847.992 kg BULK GRANULATE)" />
+                  <textarea aria-label={indexedLabel('Batch Size', index, manufacturingOrders.length)} value={line.batchSize ?? ''} onChange={(event) => updateMo(index, { batchSize: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Reference" hint="MASTER BATCH MANUFACTURING INSTRUCTIONS (BMI) DOCUMENT NO. MM-01-002 REVISION NO. 5 DATED SEPTEMBER 2012" />
+                  <textarea aria-label={indexedLabel('Reference', index, manufacturingOrders.length)} value={line.moReference ?? ''} onChange={(event) => updateMo(index, { moReference: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Master Ref." hint="IL-T-800M/3" />
+                  <input aria-label={indexedLabel('Master Ref.', index, manufacturingOrders.length)} value={line.masterRef ?? ''} onChange={(event) => updateMo(index, { masterRef: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Revision No." hint="02" />
+                  <input aria-label={indexedLabel('Revision No.', index, manufacturingOrders.length)} inputMode="numeric" value={line.revisionNo ?? ''} onChange={(event) => updateMo(index, { revisionNo: event.target.value.replace(/\D/g, '') })} />
+                </label>
+                <label>
+                  <LabelHint label="Reason(s) for Revision" hint="Use of Camphor BP from Berje Inc. New Jersey USA with item no. 33488816 as an alternate to Camphor BP from RC Treatt Suffolk, United Kingdom with item no. 33488809 (Ref.: AMD-CNF-2022-136)." />
+                  <textarea aria-label={indexedLabel('Reason(s) for Revision', index, manufacturingOrders.length)} value={line.revisionReason ?? ''} onChange={(event) => updateMo(index, { revisionReason: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Date Started (DD MMM YYYY)" hint="DD MMM YYYY" />
+                  <input aria-label={indexedLabel('Date Started', index, manufacturingOrders.length)} type="date" value={line.dateStarted ?? ''} onChange={(event) => updateMo(index, { dateStarted: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Date Finished (DD MMM YYYY)" hint="DD MMM YYYY" />
+                  <input aria-label={indexedLabel('Date Finished', index, manufacturingOrders.length)} type="date" value={line.dateFinished ?? ''} onChange={(event) => updateMo(index, { dateFinished: event.target.value })} />
+                </label>
+              </div>
+            ))}
+            <button type="button" className="eq-batch-add" onClick={() => setManufacturingOrders([...manufacturingOrders, blankMo()])}>
+              <Plus size={16} aria-hidden /> Add MO
+            </button>
+          </>
+        ) : null}
+        {tab === 'po' ? (
+          <>
+            {orders.map((line, index) => (
+              <div className="eq-po-group eq-batch-set" key={index}>
+                {orders.length > 1 ? <div className="eq-batch-set-head"><h3>PO {index + 1}</h3>{index > 0 ? <button type="button" className="eq-batch-add" onClick={() => setOrders(orders.filter((_, lineIndex) => lineIndex !== index))}>Remove</button> : null}</div> : null}
+                <label>
+                  PO Control No.
+                  <input aria-label={indexedLabel('PO Control No.', index, orders.length)} value={line.poControlNo} required onChange={(event) => updateOrder(index, { poControlNo: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Pack Size/SKU" hint="100'S" />
+                  <input aria-label={indexedLabel('Pack Size/SKU', index, orders.length)} value={packSku(line)} required onChange={(event) => updateOrder(index, { packSize: event.target.value, sku: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="BOM Version No." hint="2" />
+                  <input aria-label={indexedLabel('BOM Version No.', index, orders.length)} value={line.bomVersion ?? ''} onChange={(event) => updateOrder(index, { bomVersion: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Product Code" hint="33900302" />
+                  <input aria-label={indexedLabel('Product Code', index, orders.length)} value={line.productCode} required onChange={(event) => updateOrder(index, { productCode: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="P.O. No." hint="1103912" />
+                  <input aria-label={indexedLabel('P.O. No.', index, orders.length)} value={line.poNumber ?? ''} onChange={(event) => updateOrder(index, { poNumber: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Manufacturing Date (MMM YYYY)" hint="JUN 2025" />
+                  <input aria-label={indexedLabel('Manufacturing Date', index, orders.length)} type="month" value={monthInputValue(line.manufacturingDate ?? '')} onChange={(event) => updateOrder(index, { manufacturingDate: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Expiry Date (MMM YYYY)" hint="JUN 2028" />
+                  <input aria-label={indexedLabel('Expiry Date', index, orders.length)} type="month" value={monthInputValue(line.expiryDate ?? '')} onChange={(event) => updateOrder(index, { expiryDate: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Quantity Required" hint="8000.000 BX" />
+                  <input aria-label={indexedLabel('Quantity Required', index, orders.length)} value={line.quantityRequired ?? ''} onChange={(event) => updateOrder(index, { quantityRequired: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Date Commenced (DD MMM YYYY)" hint="23 Jun 2025" />
+                  <input aria-label={indexedLabel('Date Commenced', index, orders.length)} type="date" value={line.dateCommenced ?? ''} onChange={(event) => updateOrder(index, { dateCommenced: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Date Finished (DD MMM YYYY)" hint="27 Jun 2025" />
+                  <input aria-label={indexedLabel('PO Date Finished', index, orders.length)} type="date" value={line.dateFinished ?? ''} onChange={(event) => updateOrder(index, { dateFinished: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="PO/SPI Specs Date (DD MMM YYYY)" hint="10 Jan 2023" />
+                  <input aria-label={indexedLabel('PO/SPI Specs Date', index, orders.length)} type="date" value={line.specsDate ?? ''} onChange={(event) => updateOrder(index, { specsDate: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Revision No." hint="04" />
+                  <input aria-label={indexedLabel('PO Revision No.', index, orders.length)} inputMode="numeric" value={line.revisionNo ?? ''} onChange={(event) => updateOrder(index, { revisionNo: event.target.value.replace(/\D/g, '') })} />
+                </label>
+                <label>
+                  <LabelHint label="TD Reference" hint="DQIE" />
+                  <input aria-label={indexedLabel('TD Reference', index, orders.length)} value={line.tdReference ?? ''} onChange={(event) => updateOrder(index, { tdReference: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Product Description" hint="Salmon-pink, round lozenges with a pleasant odor and taste of peppermint; engraved with Dequadin on one side and plain on the other." />
+                  <textarea aria-label={indexedLabel('Product Description', index, orders.length)} value={line.productDescription ?? ''} onChange={(event) => updateOrder(index, { productDescription: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Yield Requirement" hint="(94 – 100%) for > 100M or (95.5 – 100%) for ≤ 100M. (97 – 100%) for > 100M." />
+                  <input aria-label={indexedLabel('Yield Requirement', index, orders.length)} value={line.yieldRequirement ?? ''} onChange={(event) => updateOrder(index, { yieldRequirement: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Percentage of Actual Yield" hint="97.08%" />
+                  <input aria-label={indexedLabel('Percentage of Actual Yield', index, orders.length)} value={line.actualYield ?? ''} onChange={(event) => updateOrder(index, { actualYield: event.target.value })} />
+                </label>
+                <label>
+                  <LabelHint label="Reason(s) for Revision" hint="Alternate Bulk Reference, IL-T-800M/3, to use Camphor BP from Berje Inc., New Jersey USA with item no. 33488816 as an alternate to Camphor BP from RC Treatt Suffolk, United Kingdom with item no. 33488809. (Ref.: AMD-CNF-2022-136)" />
+                  <textarea aria-label={indexedLabel('PO Reason for Revision', index, orders.length)} value={line.revisionReason ?? ''} onChange={(event) => updateOrder(index, { revisionReason: event.target.value })} />
+                </label>
+              </div>
+            ))}
+            <button type="button" className="eq-batch-add" onClick={() => setOrders([...orders, blankPo()])}>
+              <Plus size={16} aria-hidden /> Add PO
+            </button>
+          </>
+        ) : null}
       </div>
     </form>
   )

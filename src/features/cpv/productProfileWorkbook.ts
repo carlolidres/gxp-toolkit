@@ -3,6 +3,7 @@ import { equipmentRecordFromSheet, isMainEquipmentSheet, loadEquipmentMasterlist
 import { equipmentProfileLabel } from '../vmp/equipmentReport'
 import { fixtureWorkbook, SPREADSHEET_FIXTURE_CODE, spreadsheetFixtureEnabled } from './spreadsheetTestFixture'
 import { equipmentSheetName, PLAIN_PROFILE_SECTIONS } from './productProfile'
+import { commitProfileTemplate, defaultProfileTemplate } from './profileTemplate'
 
 const STORAGE_KEY = 'gxp.cpv.product-profile.v1'
 const CENTERED: CellStyle = { align: 'center', valign: 'middle' }
@@ -57,6 +58,33 @@ export type ProfilePoEntry = {
   poControlNo: string
   productCode: string
   sku: string
+  packSize?: string
+  bomVersion?: string
+  poNumber?: string
+  manufacturingDate?: string
+  expiryDate?: string
+  quantityRequired?: string
+  dateCommenced?: string
+  dateFinished?: string
+  specsDate?: string
+  revisionNo?: string
+  tdReference?: string
+  productDescription?: string
+  actualYield?: string
+  yieldRequirement?: string
+  revisionReason?: string
+  referenceProcedure?: string
+}
+
+export type ProfileMoEntry = {
+  moControlNo: string
+  batchSize?: string
+  moReference?: string
+  masterRef?: string
+  revisionNo?: string
+  revisionReason?: string
+  dateStarted?: string
+  dateFinished?: string
 }
 
 export type ProfileBatchEntry = {
@@ -66,11 +94,18 @@ export type ProfileBatchEntry = {
   productCode: string
   sku: string
   orders?: ProfilePoEntry[]
+  manufacturingOrders?: ProfileMoEntry[]
   mfgDate: string
   expDate: string
   fgReleasedDate: string
   referenceProcedure?: string
   batchSize?: string
+  moReference?: string
+  masterRef?: string
+  revisionNo?: string
+  revisionReason?: string
+  dateStarted?: string
+  dateFinished?: string
 }
 
 export type ProfilePackagingEntry = {
@@ -2036,6 +2071,131 @@ export function addStabilityTimepoint(sheet: EquipmentSheet, months: number): Eq
   return { ...next, cells, styles: borderProfile({ ...next, cells }, cells, styles) }
 }
 
+const OTHER_DATA_HEADERS = ['BMR Step No.', 'Procedure', 'Material', 'CMA', 'Equipment', 'CPP', 'CQA']
+const OTHER_DATA_ROWS = 'other-data-rows'
+const OTHER_DATA_BREAKERS = 'other-data-breakers'
+
+function otherDataBodyRows(sheet: EquipmentSheet): number {
+  const stored = Number(sheet.snippets?.[OTHER_DATA_ROWS] ?? '0')
+  return Number.isFinite(stored) && stored > 0 ? Math.floor(stored) : 0
+}
+
+export function isOtherDataBreakerRow(sheet: EquipmentSheet, row: number): boolean {
+  return (sheet.snippets?.[OTHER_DATA_BREAKERS] ?? '').split(',').some((item) => Number(item) === row)
+}
+
+export function otherDataGridLimits(sheet: EquipmentSheet): { rows: number; columns: number } {
+  return { rows: 1 + otherDataBodyRows(sheet), columns: OTHER_DATA_HEADERS.length }
+}
+
+export function presentOtherDataSheet(sheet: EquipmentSheet): EquipmentSheet {
+  const columns = OTHER_DATA_HEADERS.length
+  const cells = { ...sheet.cells }
+  const styles = { ...(sheet.styles ?? {}) }
+  OTHER_DATA_HEADERS.forEach((label, column) => {
+    const key = `0:${column}`
+    if (!String(cells[key] ?? '').trim()) cells[key] = label
+    styles[key] = { ...styles[key], ...BOLD }
+  })
+  const merges = (sheet.merges ?? []).filter((merge) => !isOtherDataBreakerRow(sheet, merge.r1))
+  for (let row = 1; row <= otherDataBodyRows(sheet); row += 1) {
+    if (!isOtherDataBreakerRow(sheet, row)) continue
+    const key = `${row}:0`
+    if (cells[key]?.trim()) cells[key] = cells[key].trim().toUpperCase()
+    for (let column = 0; column < columns; column += 1) styles[`${row}:${column}`] = { ...styles[`${row}:${column}`], ...BREAKER_TEXT }
+    merges.push({ r1: row, c1: 0, r2: row, c2: columns - 1 })
+  }
+  return { ...sheet, cells, styles, merges }
+}
+
+export const HOLDING_TIME_HEADERS = [
+  'UNIQUE BATCH NO.',
+  'CONTROL NO. (M.O.)',
+  'CONTROL NO. (P.O.)',
+  'PACK SIZE',
+  'RAW MATERIALS WEIGHING DATE',
+  'HOLDING PERIOD (days)',
+  'GRANULATION DATE',
+  'HOLDING PERIOD (days)',
+  'COMPRESSION DATE',
+  'HOLDING PERIOD (days)',
+  'STRIP/ PACKAGING DATE',
+]
+
+const HOLDING_TIME_SAMPLE: Record<string, string[]> = {
+  '2025dqie-2': ['11 - 13 Jun 2025', '0', '13 - 16 Jun 2025', '1', '17 - 18 Jun 2025', '5', '23 - 27 Jun 2025'],
+  '2025dqie-3': ['15 - 18 Aug 2025', '0', '18 - 20 Aug 2025', '2', '22 - 26 Aug 2025', '10', '05 - 16 Sep 2025'],
+  '2025dqie-4': ['28 - 29 Aug 2025', '0', '29 Aug - 02 Sep 2025', '4', '06 - 09 Sep 2025', '1', '10 - 19 Sep 2025'],
+  '2025dqie-5': ['29 Aug - 03 Sep 2025', '0', '02 - 04 Sep 2025', '5', '09 - 12 Sep 2025', '5', '17 - 26 Sep 2025'],
+  '2026dqie-1': ['06 - 09 Feb 2026', '0', '09 - 11 Feb 2026', '1', '12 - 14 Feb 2026', '2', '16 - 25 Feb 2026'],
+}
+
+const HOLDING_TIME_WIDTHS = [150, 150, 150, 90, 180, 130, 180, 130, 170, 130, 180]
+
+export const HOLDING_TIME_SAMPLE_ROWS = [
+  ['2025DQIE-2', '25DQIE-2', '25DQIEP-2', "100's", ...(HOLDING_TIME_SAMPLE['2025dqie-2'] ?? [])],
+  ['2025DQIE-3', '25DQIE-3', '25DQIEP-3', "100's", ...(HOLDING_TIME_SAMPLE['2025dqie-3'] ?? [])],
+  ['2025DQIE-4', '25DQIE-4', '25DQIEP-4', "100's", ...(HOLDING_TIME_SAMPLE['2025dqie-4'] ?? [])],
+  ['2025DQIE-5', '25DQIE-5', '25DQIEP-5', "100's", ...(HOLDING_TIME_SAMPLE['2025dqie-5'] ?? [])],
+  ['2026DQIE-1', '26DQIE-1', '26DQIEP-1', "100's", ...(HOLDING_TIME_SAMPLE['2026dqie-1'] ?? [])],
+]
+
+export function presentHoldingTimeSheet(sheet: EquipmentSheet): EquipmentSheet {
+  const cells = { ...sheet.cells }
+  const styles = { ...(sheet.styles ?? {}) }
+  HOLDING_TIME_HEADERS.forEach((label, column) => {
+    const key = `0:${column}`
+    if (!String(cells[key] ?? '').trim()) cells[key] = label
+    styles[key] = { ...styles[key], ...BOLD, wrap: true }
+  })
+  let columnWidths = sheet.columnWidths.slice()
+  let colSizes = { ...(sheet.colSizes ?? {}) }
+  HOLDING_TIME_WIDTHS.forEach((width, column) => {
+    if (axisSize(columnWidths, colSizes, column, DEFAULT_COL_WIDTH) !== DEFAULT_COL_WIDTH) return
+    const written = writeAxisSize(columnWidths, colSizes, column, width, DEFAULT_COL_WIDTH)
+    columnWidths = written.dense
+    colSizes = written.extra
+  })
+  return ensureSize({ ...sheet, cells, styles, columnWidths, colSizes }, Math.max(sheet.rowCount, 2), Math.max(sheet.columnCount, HOLDING_TIME_HEADERS.length))
+}
+
+export function applyHoldingTimeTemplate(sheet: EquipmentSheet, batches: ProfileBatchEntry[]): EquipmentSheet {
+  return commitProfileTemplate(presentHoldingTimeSheet(sheet), batches, defaultProfileTemplate('holding-time')).sheet
+}
+
+function stampOtherDataHeader(sheet: EquipmentSheet): EquipmentSheet {
+  return presentOtherDataSheet({
+    ...sheet,
+    snippets: { ...(sheet.snippets ?? {}), [SECTION_SNIPPET]: 'other-data' },
+  })
+}
+
+export function addOtherDataStepRow(sheet: EquipmentSheet): EquipmentSheet {
+  return presentOtherDataSheet({
+    ...sheet,
+    snippets: {
+      ...(sheet.snippets ?? {}),
+      [SECTION_SNIPPET]: 'other-data',
+      [OTHER_DATA_ROWS]: String(otherDataBodyRows(sheet) + 1),
+    },
+  })
+}
+
+export function addOtherDataBreakerRow(sheet: EquipmentSheet): EquipmentSheet {
+  const row = otherDataBodyRows(sheet) + 1
+  const marked = (sheet.snippets?.[OTHER_DATA_BREAKERS] ?? '').split(',').filter(Boolean)
+  marked.push(String(row))
+  return presentOtherDataSheet({
+    ...sheet,
+    snippets: {
+      ...(sheet.snippets ?? {}),
+      [SECTION_SNIPPET]: 'other-data',
+      [OTHER_DATA_ROWS]: String(row),
+      [OTHER_DATA_BREAKERS]: marked.join(','),
+    },
+  })
+}
+
 function releasePlainProfileSheet(sheet: EquipmentSheet): EquipmentSheet {
   const allowed = new Map([
     ['0:0', 'unique batch no.'],
@@ -2071,6 +2231,9 @@ function withProfileHeader(workbook: EquipmentWorkbook, section: string, product
   if (section === EQUIPMENT_SECTION) return { ...workbook, sheets: workbook.sheets.map((sheet) => stampEquipmentHeader(sheet, rawMaterialBatches(productId))) }
   if (section === IPC_SECTION) return refreshIpcWorkbook(workbook, productId)
   if (section === ANALYTICAL_SECTION) return refreshAnalyticalWorkbook(workbook, productId)
+  if (section === 'other-data') return { ...workbook, sheets: workbook.sheets.map((sheet) => stampOtherDataHeader(releasePlainProfileSheet(sheet))) }
+  if (section === 'holding-time') return { ...workbook, sheets: workbook.sheets.map((sheet) => presentHoldingTimeSheet(releasePlainProfileSheet(sheet))) }
+  if (section.startsWith('menu-')) return { ...workbook, sheets: workbook.sheets.map((sheet) => releasePlainProfileSheet(sheet)) }
   if ((PLAIN_PROFILE_SECTIONS as readonly string[]).includes(section)) return { ...workbook, sheets: workbook.sheets.map((sheet) => releasePlainProfileSheet(sheet)) }
   if (section === 'raw-material') {
     const synced = ensureProfileSkuSheets(workbook, collectWorkbookBatches(workbook))
@@ -2124,6 +2287,7 @@ export function profileGridLimits(sheet: EquipmentSheet): { rows: number; column
     }
     return { rows, columns }
   }
+  if (sheet.snippets?.[SECTION_SNIPPET] === 'other-data') return otherDataGridLimits(sheet)
   if (sheet.snippets?.[SECTION_SNIPPET] === STABILITY_SECTION) {
     let rows = 3
     let columns = 2
@@ -2248,27 +2412,76 @@ function sheetNameForSku(sku: string): string {
   return name.length > 31 ? name.slice(0, 31).trim() : name
 }
 
+function storedPo(line: Partial<ProfilePoEntry> | undefined): ProfilePoEntry {
+  return {
+    poControlNo: String(line?.poControlNo ?? '').trim(),
+    productCode: String(line?.productCode ?? '').trim(),
+    sku: String(line?.sku ?? '').trim(),
+    packSize: String(line?.packSize ?? ''),
+    bomVersion: String(line?.bomVersion ?? ''),
+    poNumber: String(line?.poNumber ?? ''),
+    manufacturingDate: String(line?.manufacturingDate ?? ''),
+    expiryDate: String(line?.expiryDate ?? ''),
+    quantityRequired: String(line?.quantityRequired ?? ''),
+    dateCommenced: String(line?.dateCommenced ?? ''),
+    dateFinished: String(line?.dateFinished ?? ''),
+    specsDate: String(line?.specsDate ?? ''),
+    revisionNo: String(line?.revisionNo ?? '').replace(/\D/g, ''),
+    tdReference: String(line?.tdReference ?? ''),
+    productDescription: String(line?.productDescription ?? ''),
+    actualYield: String(line?.actualYield ?? ''),
+    yieldRequirement: String(line?.yieldRequirement ?? ''),
+    revisionReason: String(line?.revisionReason ?? ''),
+    referenceProcedure: String(line?.referenceProcedure ?? ''),
+  }
+}
+
+function storedMo(line: Partial<ProfileMoEntry> | undefined): ProfileMoEntry {
+  return {
+    moControlNo: String(line?.moControlNo ?? '').trim(),
+    batchSize: String(line?.batchSize ?? ''),
+    moReference: String(line?.moReference ?? ''),
+    masterRef: String(line?.masterRef ?? ''),
+    revisionNo: String(line?.revisionNo ?? '').replace(/\D/g, ''),
+    revisionReason: String(line?.revisionReason ?? ''),
+    dateStarted: String(line?.dateStarted ?? ''),
+    dateFinished: String(line?.dateFinished ?? ''),
+  }
+}
+
+function moHasContent(line: ProfileMoEntry): boolean {
+  return Boolean(line.moControlNo || line.batchSize || line.moReference || line.masterRef || line.revisionNo || line.revisionReason || line.dateStarted || line.dateFinished)
+}
+
+function moLines(entry: ProfileBatchEntry): ProfileMoEntry[] {
+  if (Array.isArray(entry.manufacturingOrders)) return entry.manufacturingOrders.map((line) => storedMo(line)).filter(moHasContent)
+  const fromBatch = storedMo(entry)
+  return moHasContent(fromBatch) ? [fromBatch] : []
+}
+
+function preferText(incoming: string | undefined, current: string | undefined): string {
+  const next = String(incoming ?? '').trim()
+  return next || String(current ?? '')
+}
+
 function orderLines(entry: ProfileBatchEntry): ProfilePoEntry[] {
   if (Array.isArray(entry.orders)) {
-    return entry.orders.map((line) => ({
-      poControlNo: String(line?.poControlNo ?? '').trim(),
-      productCode: String(line?.productCode ?? '').trim(),
-      sku: String(line?.sku ?? '').trim(),
-    })).filter((line) => line.poControlNo || line.productCode || line.sku)
+    return entry.orders.map((line) => storedPo(line)).filter((line) => line.poControlNo || line.productCode || line.sku)
   }
-  if (entry.poControlNo.trim() || entry.productCode.trim() || entry.sku.trim()) {
-    return [{ poControlNo: entry.poControlNo.trim(), productCode: entry.productCode.trim(), sku: entry.sku.trim() }]
-  }
+  if (entry.poControlNo.trim() || entry.productCode.trim() || entry.sku.trim()) return [storedPo(entry)]
   return []
 }
 
 function withOrders(entry: ProfileBatchEntry): ProfileBatchEntry {
   const orders = orderLines(entry)
   const first = orders[0]
+  const manufacturingOrders = moLines(entry)
+  const firstMo = manufacturingOrders[0]
   return {
     ...entry,
     uniqueBatchNo: entry.uniqueBatchNo.trim(),
-    moControlNo: entry.moControlNo ?? '',
+    manufacturingOrders,
+    moControlNo: firstMo?.moControlNo ?? '',
     orders,
     poControlNo: first?.poControlNo ?? '',
     productCode: first?.productCode ?? '',
@@ -2276,13 +2489,43 @@ function withOrders(entry: ProfileBatchEntry): ProfileBatchEntry {
     mfgDate: entry.mfgDate ?? '',
     expDate: entry.expDate ?? '',
     fgReleasedDate: entry.fgReleasedDate ?? '',
-    referenceProcedure: entry.referenceProcedure ?? '',
-    batchSize: entry.batchSize ?? '',
+    referenceProcedure: first?.referenceProcedure || entry.referenceProcedure || '',
+    batchSize: firstMo?.batchSize ?? '',
+    moReference: firstMo?.moReference ?? '',
+    masterRef: firstMo?.masterRef ?? '',
+    revisionNo: firstMo?.revisionNo ?? '',
+    revisionReason: firstMo?.revisionReason ?? '',
+    dateStarted: firstMo?.dateStarted ?? '',
+    dateFinished: firstMo?.dateFinished ?? '',
   }
 }
 
 function orderKey(line: ProfilePoEntry): string {
   return `${line.poControlNo.trim().toLowerCase()}|${line.sku.trim().toLowerCase()}|${line.productCode.trim().toLowerCase()}`
+}
+
+function mergeMos(current: ProfileBatchEntry, incoming: ProfileBatchEntry): ProfileMoEntry[] {
+  const lines = moLines(current)
+  for (const line of moLines(incoming)) {
+    const key = line.moControlNo.trim().toLowerCase()
+    const index = key ? lines.findIndex((item) => item.moControlNo.trim().toLowerCase() === key) : -1
+    if (index < 0) {
+      lines.push(line)
+      continue
+    }
+    const previous = lines[index]
+    lines[index] = {
+      moControlNo: preferText(line.moControlNo, previous.moControlNo),
+      batchSize: preferText(line.batchSize, previous.batchSize),
+      moReference: preferText(line.moReference, previous.moReference),
+      masterRef: preferText(line.masterRef, previous.masterRef),
+      revisionNo: preferText(line.revisionNo, previous.revisionNo),
+      revisionReason: preferText(line.revisionReason, previous.revisionReason),
+      dateStarted: preferText(line.dateStarted, previous.dateStarted),
+      dateFinished: preferText(line.dateFinished, previous.dateFinished),
+    }
+  }
+  return lines
 }
 
 function mergeBatch(current: ProfileBatchEntry, incoming: ProfileBatchEntry): ProfileBatchEntry {
@@ -2295,13 +2538,12 @@ function mergeBatch(current: ProfileBatchEntry, incoming: ProfileBatchEntry): Pr
     ...current,
     ...incoming,
     uniqueBatchNo: incoming.uniqueBatchNo.trim() || current.uniqueBatchNo,
-    moControlNo: incoming.moControlNo || current.moControlNo,
     mfgDate: incoming.mfgDate || current.mfgDate,
     expDate: incoming.expDate || current.expDate,
     fgReleasedDate: incoming.fgReleasedDate || current.fgReleasedDate,
-    referenceProcedure: incoming.referenceProcedure ?? current.referenceProcedure,
-    batchSize: incoming.batchSize ?? current.batchSize,
+    referenceProcedure: incoming.referenceProcedure || current.referenceProcedure,
     orders,
+    manufacturingOrders: mergeMos(current, incoming),
   })
 }
 
@@ -2411,13 +2653,8 @@ export function readProfileBatch(sheet: EquipmentSheet, row: number): ProfileBat
   } catch {
     parsed = {}
   }
-  const storedOrders = Array.isArray(parsed.orders)
-    ? parsed.orders.map((line) => ({
-      poControlNo: String(line?.poControlNo ?? ''),
-      productCode: String(line?.productCode ?? ''),
-      sku: String(line?.sku ?? ''),
-    }))
-    : undefined
+  const storedOrders = Array.isArray(parsed.orders) ? parsed.orders.map((line) => storedPo(line)) : undefined
+  const storedManufacturingOrders = Array.isArray(parsed.manufacturingOrders) ? parsed.manufacturingOrders.map((line) => storedMo(line)) : undefined
   return withOrders({
     uniqueBatchNo: String(parsed.uniqueBatchNo ?? cellText(sheet, row, 0)),
     moControlNo: String(parsed.moControlNo ?? ''),
@@ -2425,11 +2662,18 @@ export function readProfileBatch(sheet: EquipmentSheet, row: number): ProfileBat
     productCode: String(parsed.productCode ?? ''),
     sku: String(parsed.sku ?? ''),
     orders: storedOrders,
+    manufacturingOrders: storedManufacturingOrders,
     mfgDate: String(parsed.mfgDate ?? ''),
     expDate: String(parsed.expDate ?? ''),
     fgReleasedDate: String(parsed.fgReleasedDate ?? ''),
     referenceProcedure: String(parsed.referenceProcedure ?? ''),
     batchSize: String(parsed.batchSize ?? ''),
+    moReference: String(parsed.moReference ?? ''),
+    masterRef: String(parsed.masterRef ?? ''),
+    revisionNo: String(parsed.revisionNo ?? ''),
+    revisionReason: String(parsed.revisionReason ?? ''),
+    dateStarted: String(parsed.dateStarted ?? ''),
+    dateFinished: String(parsed.dateFinished ?? ''),
   })
 }
 

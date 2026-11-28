@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { buildDatabaseRows } from '../apqr/apqrService'
 import { axisSize, createWorkbook, DEFAULT_ROW_HEIGHT, displayCell, setCellValue, sheetNameError } from '../vmp/equipmentWorkbook'
 import { matchProductProfile, productProfilePath, EQUIPMENT_PROCESS_FORMS, equipmentSheetName } from './productProfile'
-import { addEquipmentBreakerRow, addEquipmentEntryRow, addProfileBatch, addProfileMaterial, applyEquipmentProcess, applyIpcDecimals, commitProfileBatch, equipmentColumnBatch, equipmentSourceBatches, addAnalyticalParameterColumn, analyticalRunChart, addIpcChartSheet, addIpcSeriesColumn, attachIpcRunChart, ipcParameters, ipcResultText, ipcNelsonSignals, ipcRowHeaderLabel, ipcRunChart, ipcRunObservation, isEquipmentBreakerRow, loadProductSectionWorkbook, markEquipmentBatch, markProfileItemNotApplicable, nameAnalyticalStage, packagingColumnBatch, refreshAnalyticalWorkbook, profileGridLimits, profileSuppliers, removeProfileMaterial, removeProfileSupplier, refreshIpcWorkbook, restoreProfileItemCode, saveProductSectionWorkbook, syncEquipmentProfiles, writeAnalyticalParameter, writeEquipmentName, writeIpcParameter, writeProfileBatch, writeProfileControlNos, writeProfileEquipmentCell, writeProfileHeader, writeProfilePackaging, markPackagingItemNotApplicable, restorePackagingItem, writePackagingControlNos, saveRawProfileBatch, refreshPackagingSheet } from './productProfileWorkbook'
+import { addEquipmentBreakerRow, addEquipmentEntryRow, addProfileBatch, addProfileMaterial, applyEquipmentProcess, applyIpcDecimals, commitProfileBatch, equipmentColumnBatch, equipmentSourceBatches, addAnalyticalParameterColumn, analyticalRunChart, addIpcChartSheet, addIpcSeriesColumn, attachIpcRunChart, ipcParameters, ipcResultText, ipcNelsonSignals, ipcRowHeaderLabel, ipcRunChart, ipcRunObservation, isEquipmentBreakerRow, loadProductSectionWorkbook, markEquipmentBatch, markProfileItemNotApplicable, nameAnalyticalStage, packagingColumnBatch, refreshAnalyticalWorkbook, profileGridLimits, profileSuppliers, readProfileBatch, removeProfileMaterial, removeProfileSupplier, refreshIpcWorkbook, restoreProfileItemCode, saveProductSectionWorkbook, syncEquipmentProfiles, writeAnalyticalParameter, writeEquipmentName, writeIpcParameter, writeProfileBatch, writeProfileControlNos, writeProfileEquipmentCell, writeProfileHeader, writeProfilePackaging, markPackagingItemNotApplicable, restorePackagingItem, writePackagingControlNos, saveRawProfileBatch, refreshPackagingSheet } from './productProfileWorkbook'
 import { fixtureWorkbook, SPREADSHEET_FIXTURE_CODE } from './spreadsheetTestFixture'
 
 describe('product profile', () => {
@@ -792,5 +792,74 @@ describe('product profile', () => {
     const stored = JSON.parse(localStorage.getItem('gxp.cpv.product-profile.v1') ?? '{}') as Record<string, unknown>
     delete stored['ZZ-REG:equipment']
     localStorage.setItem('gxp.cpv.product-profile.v1', JSON.stringify(stored))
+  })
+
+  it('keeps the MO details and the PO details for each SKU', () => {
+    localStorage.clear()
+    const book = commitProfileBatch(loadProductSectionWorkbook('DQIE-BATCH', 'raw-material'), {
+      uniqueBatchNo: '2025DQIE-2',
+      moControlNo: 'MO-2',
+      poControlNo: '25DQIEP-2',
+      productCode: '33900302',
+      sku: "100's",
+      mfgDate: '2025-06',
+      expDate: '2028-06',
+      fgReleasedDate: '',
+      batchSize: '800,000 LOZENGES (847.992 kg BULK GRANULATE)',
+      moReference: 'BMI MM-01-002',
+      masterRef: 'IL-T-800M/3',
+      revisionNo: '02',
+      revisionReason: 'Alternate camphor',
+      dateStarted: '2025-06-23',
+      dateFinished: '2025-06-27',
+      manufacturingOrders: [
+        {
+          moControlNo: 'MO-2',
+          batchSize: '800,000 LOZENGES (847.992 kg BULK GRANULATE)',
+          moReference: 'BMI MM-01-002',
+          masterRef: 'IL-T-800M/3',
+          revisionNo: '02',
+          revisionReason: 'Alternate camphor',
+          dateStarted: '2025-06-23',
+          dateFinished: '2025-06-27',
+        },
+        { moControlNo: 'MO-3', batchSize: 'Second MO' },
+      ],
+      orders: [{
+        poControlNo: '25DQIEP-2',
+        productCode: '33900302',
+        sku: "100's",
+        packSize: "100'S",
+        bomVersion: '2',
+        poNumber: '1103912',
+        manufacturingDate: '2025-06',
+        expiryDate: '2028-06',
+        quantityRequired: '8000.000 BX',
+        dateCommenced: '2025-06-23',
+        dateFinished: '2025-06-27',
+        specsDate: '2023-01-10',
+        revisionNo: '04',
+        tdReference: 'DQIE',
+        productDescription: 'Salmon-pink lozenges',
+        actualYield: '97.08%',
+        revisionReason: 'Alternate bulk reference',
+      }],
+    }, null)
+    const saved = readProfileBatch(book.sheets[0], 2)
+    expect(saved.batchSize).toBe('800,000 LOZENGES (847.992 kg BULK GRANULATE)')
+    expect(saved.masterRef).toBe('IL-T-800M/3')
+    expect(saved.revisionNo).toBe('02')
+    expect(saved.dateStarted).toBe('2025-06-23')
+    expect(saved.manufacturingOrders).toHaveLength(2)
+    expect(saved.manufacturingOrders?.[1]?.moControlNo).toBe('MO-3')
+    expect(saved.orders?.[0]).toMatchObject({
+      packSize: "100'S",
+      bomVersion: '2',
+      poNumber: '1103912',
+      quantityRequired: '8000.000 BX',
+      actualYield: '97.08%',
+      revisionNo: '04',
+      tdReference: 'DQIE',
+    })
   })
 })

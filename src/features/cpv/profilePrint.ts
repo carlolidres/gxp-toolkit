@@ -16,7 +16,7 @@ const SECTIONS: { id: string; appendix: string; group: string }[] = [
   { id: 'process-capability', appendix: 'PROCESS CAPABILITY TABULATION', group: 'Process Capability' },
   { id: 'stability', appendix: 'APPENDIX 5: STABILITY TABULATION', group: 'Stability' },
   { id: 'holding-time', appendix: 'APPENDIX 6: HOLDING-TIME TABULATION', group: 'Holding-Time' },
-  { id: 'other-data', appendix: 'APPENDIX 7: OTHER DATA TABULATION', group: 'Other Data' },
+  { id: 'other-data', appendix: 'APPENDIX 7: PRODUCT CONTROL STRATEGY TABULATION', group: 'Product Control Strategy' },
   { id: 'deviation-report', appendix: 'APPENDIX 8: DEVIATION REPORT TABULATION', group: 'Deviation Report' },
   { id: 'product-complaints', appendix: 'APPENDIX 9: PRODUCT COMPLAINTS TABULATION', group: 'Product Complaints' },
 ]
