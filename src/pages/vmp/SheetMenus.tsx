@@ -253,6 +253,7 @@ export function SheetMenuBar({
   onOpen,
   onCommand,
   showToolbar,
+  reportMenu,
 }: {
   readOnly: boolean
   openMenu: string | null
@@ -262,10 +263,13 @@ export function SheetMenuBar({
   onOpen: (name: string | null) => void
   onCommand: (command: string) => void
   showToolbar?: () => void
+  reportMenu?: boolean
 }) {
   return (
     <div className="eq-app-menus" role="menubar" aria-label="Spreadsheet menus">
-      {MENUS.map(([name, items]) => (
+      {MENUS.map(([name, items]) => {
+        const menuItems = name === 'File' && reportMenu ? [...items, { label: 'Generate Report', command: 'generate-report' }] : items
+        return (
         <div key={name}>
           <button
             type="button"
@@ -279,14 +283,15 @@ export function SheetMenuBar({
           {openMenu === name ? (
             <div className="eq-drop" role="menu">
               <MenuList
-                items={withMergeState(name === 'Data' ? withViews(items, savedViews) : items, canMerge, canUnmerge)}
+                items={withMergeState(name === 'Data' ? withViews(menuItems, savedViews) : menuItems, canMerge, canUnmerge)}
                 readOnly={readOnly}
                 onCommand={onCommand}
               />
             </div>
           ) : null}
         </div>
-      ))}
+        )
+      })}
       {showToolbar ? (
         <button type="button" className="eq-toolbar-show" title="Show toolbar" aria-label="Show toolbar" onClick={showToolbar}>
           <ChevronDown size={16} />
@@ -338,7 +343,7 @@ function MenuList({ items, readOnly, onCommand }: { items: MenuItem[]; readOnly:
   return (
     <>
       {items.map((item) => {
-        const locked = Boolean(readOnly && item.command && item.command !== 'copy' && item.command !== 'find' && item.command !== 'export-csv' && item.command !== 'export-xlsx' && item.command !== 'column-stats' && item.command !== 'link-range' && item.command !== 'undo' && item.command !== 'redo')
+        const locked = Boolean(readOnly && item.command && item.command !== 'copy' && item.command !== 'find' && item.command !== 'export-csv' && item.command !== 'export-xlsx' && item.command !== 'generate-report' && item.command !== 'column-stats' && item.command !== 'link-range' && item.command !== 'undo' && item.command !== 'redo')
         const disabled = Boolean(item.disabled || locked)
         return (
           <div key={item.label} className="eq-drop-item">

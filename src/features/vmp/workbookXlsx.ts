@@ -150,6 +150,10 @@ function columnIndex(name: string): number {
   return [...name].reduce((total, letter) => total * 26 + letter.charCodeAt(0) - 64, 0) - 1
 }
 
+export function zipStoredFiles(files: { name: string; data: Uint8Array }[]): Promise<Uint8Array> {
+  return zipFiles(files)
+}
+
 async function zipFiles(files: { name: string; data: Uint8Array }[]): Promise<Uint8Array> {
   const parts: Uint8Array[] = []
   const central: Uint8Array[] = []

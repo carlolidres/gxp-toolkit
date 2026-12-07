@@ -11,6 +11,7 @@ import { listCpvProducts, reloadCpvStoreFromSession } from '../../features/cpv/c
 import { stabilityScale, stabilityTimeTicks, stabilityTrend, type StabilityForecast, type StabilityPoint, type StabilityTrend } from '../../features/cpv/stabilityForecast'
 import type { CpvProduct } from '../../features/cpv/types'
 import { ProfilePrintDialog } from './ProfilePrintDialog'
+import { ProfileReportDialog } from './ProfileReportDialog'
 import { ProfileTemplateDialog } from '../cpv/ProfileTemplateDialog'
 import { EQUIPMENT_PROCESS_FORMS, PROFILE_PROCESS_STAGES } from '../../features/cpv/productProfile'
 import { workbookToXlsx, xlsxToWorkbook } from '../../features/vmp/workbookXlsx'
@@ -216,6 +217,7 @@ export function EquipmentSpreadsheet({
   const clipRef = useRef<{ raws: string[][]; values: string[][]; styles: Array<Array<CellStyle | undefined>> } | null>(null)
   const paintRef = useRef<{ style: CellStyle; repeat: boolean } | null>(null)
   const [printOpen, setPrintOpen] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
   const [batchOpen, setBatchOpen] = useState(false)
   const [timepointOpen, setTimepointOpen] = useState(false)
   const [timepointMonths, setTimepointMonths] = useState('')
@@ -1309,6 +1311,11 @@ export function EquipmentSpreadsheet({
       xlsxRef.current?.click()
       return
     }
+    if (command === 'generate-report') {
+      if (!profileReport) return
+      setReportOpen(true)
+      return
+    }
     if (command.startsWith('zoom-')) {
       setZoom(Number(command.slice(5)))
       return
@@ -1995,6 +2002,7 @@ export function EquipmentSpreadsheet({
         onOpen={setAppMenu}
         onCommand={runCommand}
         showToolbar={toolbarHidden ? () => setToolbarHidden(false) : undefined}
+        reportMenu={Boolean(profileReport)}
       />
       <SheetRibbon
         readOnly={readOnly}
@@ -2015,6 +2023,19 @@ export function EquipmentSpreadsheet({
           setHistoryOpen(true)
         }}
       />
+      {reportOpen && profileReport ? (
+        <ProfileReportDialog
+          productCode={profileReport.productCode}
+          client={profileReport.client}
+          productName={profileReport.productName}
+          section={profileReport.section}
+          sheetId={sheet.id}
+          sheetName={sheet.name}
+          workbook={workbook}
+          onClose={() => setReportOpen(false)}
+          onError={onError}
+        />
+      ) : null}
       {printOpen && profileLayout ? (
         <ProfilePrintDialog
           sheet={sheet}

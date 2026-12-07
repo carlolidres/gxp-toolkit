@@ -1844,6 +1844,11 @@
   width: min(560px, calc(100vw - 32px));
 }
 
+.eq-report-note {
+  margin: 0;
+  color: #5f6368;
+}
+
 .eq-print-dates {
   display: grid;
   grid-template-columns: 1fr 1fr;
