@@ -1,5 +1,25 @@
 # Current Handoff
 
+Last Updated: `2026-12-07`
+
+## Operational baseline and CI guards (2026-12-07)
+
+Investigated `master` at `c8c06eb`. No application, schema, role, permission, or approval behavior was changed. The active CPV plan in `PLAN.md` was left as-is.
+
+Local checks on that commit, Node 22.23.5:
+
+| Check | Result |
+|---|---|
+| `npm ci` | PASS |
+| `npm run lint` | PASS (0 errors, 26 warnings) |
+| `npm run type-check` | PASS |
+| `npm run test` | PASS (75 files, 360 tests) |
+| `npm run build` with `VITE_BASE_PATH=/gxp-toolkit/` and `VITE_ENABLE_CPV=true`, no Supabase secrets | PASS |
+
+Unmerged pull request adds `.github/workflows/ci.yml`, `.github/workflows/codeql.yml`, and `.github/dependabot.yml`. `master` is not branch-protected. The owner must approve required status checks before they can block a merge. The Pages deploy workflow is unchanged.
+
+The header below still describes the earlier PayMongo and CPV session.
+
 Last Updated: `2026-10-26`
 Version: `v43+paymongo-wip`
 Branch: `feature/paymongo-integration`
