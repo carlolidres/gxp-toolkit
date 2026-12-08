@@ -16,7 +16,7 @@ $0 when the Cloudflare account stays on the Workers Free plan.
 
 Included limits that matter here: 100,000 Worker requests per day, 10 ms of CPU per request, and KV at 100,000 reads, 1,000 writes, and 1,000 deletes per day. Past a free-plan limit, that operation fails until the next UTC day. It does not add a charge. Do not upgrade the account to Workers Paid for this server. Do not add a paid log destination, Durable Object, or other paid binding.
 
-Tool-call logs are Workers Logs in the Cloudflare dashboard (Observability on this Worker). No extra service.
+Tool-call logs are Workers Logs in the Cloudflare dashboard (Observability on this Worker). Traces are off. No extra service.
 
 ## Tools
 
@@ -39,13 +39,7 @@ Inactive accounts (`profiles.active` is not true) cannot finish sign-in. An exis
 Do not deploy until these are set. Do not put the service role key in any of them.
 
 1. Cloudflare account on the **Workers Free** plan. From this folder: `npx wrangler login`.
-2. KV namespace (free tier):
-
-   ```bash
-   npx wrangler kv namespace create OAUTH_KV
-   ```
-
-   Put the printed id in `wrangler.jsonc` → `kv_namespaces[0].id`. Replace the placeholder `00000000000000000000000000000000`.
+2. The free-tier KV namespace `OAUTH_KV` is already set in `wrangler.jsonc` to `148049a9b0d9401f98a8651888416cb2`.
 
 3. `ISSUER` and `MCP_RESOURCE` are already set for this account:
 
@@ -67,7 +61,7 @@ Do not deploy until these are set. Do not put the service role key in any of the
 
    `TOKEN_ENCRYPTION_KEY` is the `openssl` value (at least 32 characters). It encrypts the short-lived sign-in held between the password form and the Allow page. Supabase refresh tokens inside an OAuth grant are encrypted by `workers-oauth-provider`.
 
-5. Deploy (owner only; this change set does not deploy):
+5. The Worker is already deployed. A later config change is published with:
 
    ```bash
    npx wrangler deploy
