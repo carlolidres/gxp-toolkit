@@ -19,6 +19,7 @@ const SECTIONS: { id: string; appendix: string; group: string }[] = [
   { id: 'other-data', appendix: 'APPENDIX 7: PRODUCT CONTROL STRATEGY TABULATION', group: 'Product Control Strategy' },
   { id: 'deviation-report', appendix: 'APPENDIX 8: DEVIATION REPORT TABULATION', group: 'Deviation Report' },
   { id: 'product-complaints', appendix: 'APPENDIX 9: PRODUCT COMPLAINTS TABULATION', group: 'Product Complaints' },
+  { id: 'additional-data', appendix: 'OTHER DATA', group: 'Other Data' },
 ]
 
 export type ProfilePrintValue = { itemCode: string; controlNo: string; gray: boolean }

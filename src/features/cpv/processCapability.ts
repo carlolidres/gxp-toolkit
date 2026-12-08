@@ -39,6 +39,7 @@ export type ProcessCapabilityReport = {
   lsl: number
   target: number
   values: number[]
+  labels: string[]
   stats: CapabilityStats | null
 }
 
@@ -140,7 +141,7 @@ export function capabilityStats(values: number[], lsl: number, usl: number): Cap
   }
 }
 
-function numericResults(sheet: { cells?: Record<string, string> }, column: number): number[] {
+function labeledResults(sheet: { cells?: Record<string, string> }, column: number): { label: string; value: number }[] {
   const rows = Object.keys(sheet.cells ?? {}).flatMap((key) => {
     const [row, cellColumn] = key.split(':').map(Number)
     return cellColumn === 1 && row >= ANALYTICAL_HEADER_ROWS && String(sheet.cells?.[key] ?? '').trim() ? [row] : []
@@ -148,7 +149,8 @@ function numericResults(sheet: { cells?: Record<string, string> }, column: numbe
   return rows.flatMap((row) => {
     const text = String(sheet.cells?.[`${row}:${column}`] ?? '').trim().replace(/,/g, '')
     const value = Number(text)
-    return text && Number.isFinite(value) ? [value] : []
+    if (!text || !Number.isFinite(value)) return []
+    return [{ label: String(sheet.cells?.[`${row}:1`] ?? '').trim(), value }]
   })
 }
 
@@ -248,7 +250,8 @@ export function processCapabilityReports(productId: string): ProcessCapabilityRe
       if (!Number.isFinite(usl) || !Number.isFinite(lsl) || usl <= lsl) continue
       const unit = parameter.unit === '[Unit of Measurement]' ? '' : parameter.unit
       const specification = parameter.specification === '[Specification]' ? '' : parameter.specification
-      const values = numericResults(sheet, parameter.column)
+      const entries = labeledResults(sheet, parameter.column)
+      const values = entries.map((item) => item.value)
       found.push({
         id: `${sheet.id}:${parameter.column}`,
         title: name,
@@ -260,6 +263,7 @@ export function processCapabilityReports(productId: string): ProcessCapabilityRe
         lsl,
         target: (usl + lsl) / 2,
         values,
+        labels: entries.map((item) => item.label),
         stats: capabilityStats(values, lsl, usl),
       })
     }

@@ -1,20 +1,27 @@
 import { useState } from 'react'
+import { ArrowLeft, ArrowRight, CalendarCheck, CalendarOff, CalendarRange, FileDown, ListChecks } from 'lucide-react'
 
 import { equipmentSourceBatches } from '../../features/cpv/productProfileWorkbook'
 import { batchesInReleaseRange, toggleBatchSelection, type ProfilePrintBatch } from '../../features/cpv/profilePrint'
 import { buildProfileReportDoc, loadReportLayout, profileReportName, reportSectionList, saveReportLayout, type ReportLayout } from '../../features/cpv/profileReportDoc'
 import type { EquipmentWorkbook } from '../../features/vmp/equipmentWorkbook'
+import { iconSize, iconStroke } from '../../theme/iconSizes'
 
-export function ProfileReportDialog({ productCode, client, productName, section, sheetId, sheetName, workbook, onClose, onError }: {
+export function ProfileReportDialog({ productCode, client, productName, section, sheetId, sheetName, workbook, onClose, onError, build, downloadName, layoutNote, coverageNote, appendix }: {
   productCode: string
   client: string
   productName: string
   section: string
-  sheetId: string
+  sheetId?: string
   sheetName: string
-  workbook: EquipmentWorkbook
+  workbook?: EquipmentWorkbook
   onClose: () => void
   onError: (message: string) => void
+  build?: (layout: ReportLayout, batches: string[]) => Promise<Uint8Array>
+  downloadName?: string
+  layoutNote?: string
+  coverageNote?: string
+  appendix?: string
 }) {
   const saved = loadReportLayout(productCode)
   const current = reportSectionList(productCode).find((item) => item.id === section)
@@ -49,21 +56,24 @@ export function ProfileReportDialog({ productCode, client, productName, section,
     setError('')
     try {
       saveReportLayout(productCode, { ...layout, batches: chosen.map((batch) => batch.uniqueBatchNo) })
-      const bytes = await buildProfileReportDoc({
-        productCode,
-        layout,
-        batches: chosen.map((batch) => batch.uniqueBatchNo),
-        currentSection: section,
-        currentWorkbook: workbook,
-        sheetId,
-      })
+      const chosenIds = chosen.map((batch) => batch.uniqueBatchNo)
+      const bytes = build
+        ? await build(layout, chosenIds)
+        : await buildProfileReportDoc({
+          productCode,
+          layout,
+          batches: chosenIds,
+          currentSection: section,
+          currentWorkbook: workbook,
+          sheetId,
+        })
       const copy = new ArrayBuffer(bytes.byteLength)
       new Uint8Array(copy).set(bytes)
       const blob = new Blob([copy], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
-      link.download = profileReportName(code || productCode, section, sheetName)
+      link.download = downloadName || profileReportName(code || productCode, section, sheetName)
       link.click()
       URL.revokeObjectURL(url)
       onClose()
@@ -92,11 +102,19 @@ export function ProfileReportDialog({ productCode, client, productName, section,
       }}
       onKeyDown={(event) => { if (event.key === 'Escape') onClose() }}
     >
+      <header className="eq-print-head">
+        <span className="eq-print-mark" aria-hidden>
+          {step === 'layout' ? <ListChecks size={iconSize.md} strokeWidth={iconStroke} /> : <CalendarRange size={iconSize.md} strokeWidth={iconStroke} />}
+        </span>
+        <div className="min-w-0">
+          <p className="eq-print-step">Step {step === 'layout' ? '1' : '2'} of 2</p>
+          <h2>{step === 'layout' ? 'Report Layout' : 'Review coverage'}</h2>
+        </div>
+      </header>
       {step === 'layout' ? (
         <>
-          <h2>Report Layout</h2>
-          <p className="eq-report-note">This report is the open sheet, {sheetName}. The header and footer are remembered when you generate another sheet.</p>
-          <p>{current?.appendix ?? 'TABULATION'}</p>
+          <p className="eq-report-note">{layoutNote ?? `This report is the open sheet, ${sheetName}. The header and footer are remembered when you generate another sheet.`}</p>
+          <p className="eq-print-appendix">{appendix ?? current?.appendix ?? 'TABULATION'}</p>
           <label>
             Client
             <input aria-label="Client" value={clientName} onChange={(event) => setClientName(event.target.value.toUpperCase())} />
@@ -117,48 +135,69 @@ export function ProfileReportDialog({ productCode, client, productName, section,
         </>
       ) : (
         <>
-          <h2>Review coverage</h2>
-          <p>These batches are the rows on {sheetName}. Each page continues the next columns, as in the sample report.</p>
+          <p className="eq-report-note">{coverageNote ?? `These batches are the rows on ${sheetName}. Each page continues the next columns, as in the sample report.`}</p>
           <div className="eq-print-dates">
             <label>
-              Released from
+              <span className="eq-print-field-label"><CalendarRange size={iconSize.xs} strokeWidth={iconStroke} aria-hidden /> Released from</span>
               <input aria-label="Released from" type="date" value={releasedFrom} onChange={(event) => applyDates(event.target.value, releasedTo)} />
             </label>
             <label>
-              Released to
+              <span className="eq-print-field-label"><CalendarRange size={iconSize.xs} strokeWidth={iconStroke} aria-hidden /> Released to</span>
               <input aria-label="Released to" type="date" value={releasedTo} onChange={(event) => applyDates(releasedFrom, event.target.value)} />
             </label>
           </div>
-          <p>Tick one batch, then tick another to include every batch between them. Clear a box to leave that batch out.</p>
+          <div className="eq-print-batch-bar">
+            <p>Tick one batch, then another, to include the range. Clear a box to leave a batch out.</p>
+            <p className="eq-print-count" aria-live="polite">{selected.length} of {batches.length}</p>
+          </div>
           {batches.length ? (
             <ul className="eq-print-batches">
-              {batches.map((batch) => (
-                <li key={batch.uniqueBatchNo}>
-                  <label>
-                    <input
-                      type="checkbox"
-                      aria-label={batch.uniqueBatchNo}
-                      checked={selected.includes(batch.uniqueBatchNo)}
-                      onChange={(event) => {
-                        const current = batches.filter((item) => selected.includes(item.uniqueBatchNo)).map((item) => item.row)
-                        const next = new Set(toggleBatchSelection(order, current, batch.row, event.target.checked))
-                        setSelected(batches.filter((item) => next.has(item.row)).map((item) => item.uniqueBatchNo))
-                      }}
-                    />
-                    {batch.uniqueBatchNo}
-                    <span>{batch.released || 'No released date'}</span>
-                  </label>
-                </li>
-              ))}
+              {batches.map((batch) => {
+                const checked = selected.includes(batch.uniqueBatchNo)
+                const released = releasedLabel(batch.released)
+                return (
+                  <li key={batch.uniqueBatchNo}>
+                    <label className={checked ? 'is-selected' : undefined}>
+                      <input
+                        type="checkbox"
+                        aria-label={batch.uniqueBatchNo}
+                        checked={checked}
+                        onChange={(event) => {
+                          const currentRows = batches.filter((item) => selected.includes(item.uniqueBatchNo)).map((item) => item.row)
+                          const next = new Set(toggleBatchSelection(order, currentRows, batch.row, event.target.checked))
+                          setSelected(batches.filter((item) => next.has(item.row)).map((item) => item.uniqueBatchNo))
+                        }}
+                      />
+                      <span className="eq-print-batch-id">{batch.uniqueBatchNo}</span>
+                      <span className={`eq-print-batch-date${batch.released ? '' : ' is-empty'}`}>
+                        {batch.released
+                          ? <CalendarCheck size={iconSize.xs} strokeWidth={iconStroke} aria-hidden />
+                          : <CalendarOff size={iconSize.xs} strokeWidth={iconStroke} aria-hidden />}
+                        {released}
+                      </span>
+                    </label>
+                  </li>
+                )
+              })}
             </ul>
-          ) : <p>Add a batch on Raw Material first.</p>}
+          ) : <p className="eq-print-empty">Add a batch on Raw Material first.</p>}
         </>
       )}
       {error ? <p className="eq-banner">{error}</p> : null}
       <div className="eq-profile-dialog-actions">
-        {step === 'coverage' ? <button type="button" onClick={() => { setError(''); setStep('layout') }}>Back</button> : null}
-        <button type="submit" disabled={busy || (step === 'coverage' && batches.length === 0)}>{step === 'layout' ? 'Continue' : busy ? 'Generating…' : 'Generate'}</button>
-        <button type="button" onClick={onClose}>Cancel</button>
+        {step === 'coverage' ? (
+          <button type="button" className="eq-print-back" onClick={() => { setError(''); setStep('layout') }}>
+            <ArrowLeft size={iconSize.sm} strokeWidth={iconStroke} aria-hidden /> Back
+          </button>
+        ) : null}
+        <button type="button" className="eq-print-cancel" onClick={onClose}>Cancel</button>
+        <button type="submit" className="eq-print-submit" disabled={busy || (step === 'coverage' && batches.length === 0)}>
+          {step === 'layout' ? (
+            <>Continue <ArrowRight size={iconSize.sm} strokeWidth={iconStroke} aria-hidden /></>
+          ) : busy ? 'Generating…' : (
+            <><FileDown size={iconSize.sm} strokeWidth={iconStroke} aria-hidden /> Generate</>
+          )}
+        </button>
       </div>
     </form>
   )
@@ -170,6 +209,16 @@ function coverageBatches(productCode: string): ProfilePrintBatch[] {
     if (!uniqueBatchNo) return []
     return [{ row: index + 2, uniqueBatchNo, released: batch.fgReleasedDate.trim(), values: [] }]
   })
+}
+
+function releasedLabel(value: string): string {
+  const text = value.trim()
+  if (!text) return 'No released date'
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text)
+  if (!match) return text
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  if (Number.isNaN(date.getTime())) return text
+  return date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
 function initialSelection(batches: ProfilePrintBatch[], saved: string[]): string[] {

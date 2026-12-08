@@ -159,7 +159,7 @@ export function isCustomProfileSection(section: string): boolean {
 }
 
 export function templateProfileSection(section: string): boolean {
-  return section === 'holding-time' || section === 'deviation-report' || section === 'product-complaints' || isCustomProfileSection(section)
+  return section === 'holding-time' || section === 'deviation-report' || section === 'product-complaints' || section === 'additional-data' || isCustomProfileSection(section)
 }
 
 function field(id: string, label: string, source: ProfileTemplateField['source']): ProfileTemplateField {
@@ -183,7 +183,7 @@ export function defaultProfileTemplate(section: string): ProfileTemplate {
       manual: {},
     }
   }
-  if (isCustomProfileSection(section)) {
+  if (section === 'additional-data' || isCustomProfileSection(section)) {
     return {
       axis: 'columns',
       fields: [

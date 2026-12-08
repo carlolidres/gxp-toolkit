@@ -48,6 +48,8 @@ describe('permissions', () => {
     ])
     expect(groups.find((group) => group.id === 'cpv')?.items.map((item) => item.id)).toEqual([
       'cpv-products',
+      'cpv-equipment-profile',
+      'cpv-material-profile',
       'cpv-audit',
     ])
   })

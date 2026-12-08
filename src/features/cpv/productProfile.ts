@@ -23,9 +23,10 @@ export const PRODUCT_PROFILE_SECTIONS = [
   { id: 'deviation-report', label: 'Deviation Report' },
   { id: 'product-complaints', label: 'Product Complaints' },
   { id: 'other-data', label: 'Product Control Strategy' },
+  { id: 'additional-data', label: 'Other Data' },
 ] as const
 
-export const PLAIN_PROFILE_SECTIONS = ['holding-time', 'other-data', 'deviation-report', 'product-complaints'] as const
+export const PLAIN_PROFILE_SECTIONS = ['holding-time', 'other-data', 'additional-data', 'deviation-report', 'product-complaints'] as const
 
 export type ProductProfileSectionId = (typeof PRODUCT_PROFILE_SECTIONS)[number]['id']
 

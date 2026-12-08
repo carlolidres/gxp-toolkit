@@ -10,6 +10,7 @@ import {
   Layers,
   MessageSquare,
   PanelLeft,
+  Table,
   Plus,
   Settings,
   TriangleAlert,
@@ -33,6 +34,7 @@ const ICONS: Record<ProductProfileSectionId, LucideIcon> = {
   stability: FlaskConical,
   'holding-time': Clock,
   'other-data': Folder,
+  'additional-data': Table,
   'deviation-report': TriangleAlert,
   'product-complaints': MessageSquare,
 }

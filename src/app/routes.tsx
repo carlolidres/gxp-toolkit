@@ -53,6 +53,7 @@ import { CpvBatchesPanel } from '../pages/cpv/CpvBatchesPanel'
 import { CpvProductDashboardPanel } from '../pages/cpv/CpvProductDashboardPanel'
 import { CpvProductProfilePage } from '../pages/cpv/CpvProductProfilePage'
 import { CpvProductWorkspacePage } from '../pages/cpv/CpvProductWorkspacePage'
+import { CpvEquipmentProfilePage, CpvMaterialProfilePage } from '../pages/cpv/CpvCatalogPages'
 import { CpvProductsPage } from '../pages/cpv/CpvProductsPage'
 import { CpvProtocolsPage } from '../pages/cpv/CpvProtocolsPage'
 import { CpvReportsPage } from '../pages/cpv/CpvReportsPage'
@@ -361,6 +362,26 @@ export function AppRoutes() {
           element={
             <MenuPermissionRoute menuId="apqr-audit">
               <ApqrAuditPage />
+            </MenuPermissionRoute>
+          }
+        />
+        <Route
+          path="cpv/equipment-profile"
+          element={
+            <MenuPermissionRoute menuId="cpv-equipment-profile">
+              <CpvEnabledRoute>
+                <CpvEquipmentProfilePage />
+              </CpvEnabledRoute>
+            </MenuPermissionRoute>
+          }
+        />
+        <Route
+          path="cpv/material-profile"
+          element={
+            <MenuPermissionRoute menuId="cpv-material-profile">
+              <CpvEnabledRoute>
+                <CpvMaterialProfilePage />
+              </CpvEnabledRoute>
             </MenuPermissionRoute>
           }
         />

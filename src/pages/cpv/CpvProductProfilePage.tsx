@@ -194,7 +194,7 @@ export function CpvProductProfilePage() {
         </form>
       ) : null}
       {sheetError ? <p className="eq-banner">{sheetError}</p> : null}
-      {capability ? <ProcessCapabilityView productCode={productCode} /> : workbook ? (
+      {capability ? <ProcessCapabilityView productCode={productCode} client={record.client_owner ?? ''} productName={record.product_name} /> : workbook ? (
       <EquipmentSpreadsheet
         key={`${productCode}:${section}`}
         workbook={workbook}

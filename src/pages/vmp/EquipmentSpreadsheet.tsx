@@ -10,8 +10,13 @@ import { appendCpvAudit } from '../../features/cpv/cpvAudit'
 import { listCpvProducts, reloadCpvStoreFromSession } from '../../features/cpv/cpvService'
 import { stabilityScale, stabilityTimeTicks, stabilityTrend, type StabilityForecast, type StabilityPoint, type StabilityTrend } from '../../features/cpv/stabilityForecast'
 import type { CpvProduct } from '../../features/cpv/types'
+import { controlStrategySection, readControlStrategy, writeControlStrategy, type ControlStrategySection } from '../../features/cpv/controlStrategy'
 import { ProfilePrintDialog } from './ProfilePrintDialog'
 import { ProfileReportDialog } from './ProfileReportDialog'
+import { profileReportName } from '../../features/cpv/profileReportDoc'
+import { svgToPng } from '../../features/cpv/reportFigures'
+import { buildChartReportDoc, prepareChartReport, type ChartDraft } from '../../features/cpv/visualReportDoc'
+import { ControlStrategyDialog } from './ControlStrategyDialog'
 import { ProfileTemplateDialog } from '../cpv/ProfileTemplateDialog'
 import { EQUIPMENT_PROCESS_FORMS, PROFILE_PROCESS_STAGES } from '../../features/cpv/productProfile'
 import { workbookToXlsx, xlsxToWorkbook } from '../../features/vmp/workbookXlsx'
@@ -218,6 +223,7 @@ export function EquipmentSpreadsheet({
   const paintRef = useRef<{ style: CellStyle; repeat: boolean } | null>(null)
   const [printOpen, setPrintOpen] = useState(false)
   const [reportOpen, setReportOpen] = useState(false)
+  const [chartDraft, setChartDraft] = useState<ChartDraft | null>(null)
   const [batchOpen, setBatchOpen] = useState(false)
   const [timepointOpen, setTimepointOpen] = useState(false)
   const [timepointMonths, setTimepointMonths] = useState('')
@@ -228,6 +234,7 @@ export function EquipmentSpreadsheet({
   const [equipmentPick, setEquipmentPick] = useState<{ row: number; column: number } | null>(null)
   const [equipmentAddAt, setEquipmentAddAt] = useState<{ top: number; left: number } | null>(null)
   const [otherDataAddAt, setOtherDataAddAt] = useState<{ top: number; left: number } | null>(null)
+  const [strategyTarget, setStrategyTarget] = useState<{ row: number; section: ControlStrategySection } | null>(null)
   const [templateOpen, setTemplateOpen] = useState(false)
   const [equipmentUse, setEquipmentUse] = useState<{ row: number; column: number } | null>(null)
   const [equipmentHold, setEquipmentHold] = useState('')
@@ -1528,7 +1535,15 @@ export function EquipmentSpreadsheet({
       }
       return false
     }
-    if (otherDataLayout) return false
+    if (otherDataLayout) {
+      const section = row >= 1 && !isOtherDataBreakerRow(sheet, row) ? controlStrategySection(column) : null
+      if (section) {
+        setEditing(null)
+        setStrategyTarget({ row, section })
+        return true
+      }
+      return false
+    }
     if (column === 0 && row >= 2) {
       openBatch(readProfileBatch(sheet, row), row)
       return true
@@ -1819,7 +1834,7 @@ export function EquipmentSpreadsheet({
             background: paintedFill(style?.fill, covers(selection, row, column)),
             color: style?.color,
             fontSize: style?.fontSize,
-            cursor: (equipmentLayout && (((column === 0 && row >= (equipmentProcessKind(sheet.name).packaging ? 5 : 4) && !isEquipmentBreakerRow(sheet, row)) || (column >= 1 && row >= (equipmentProcessKind(sheet.name).packaging ? 5 : 4) && !isEquipmentBreakerRow(sheet, row) && Boolean(sheet.cells[`${row}:0`]?.trim()))) || (column >= 1 && row < (equipmentProcessKind(sheet.name).packaging ? 3 : 2)))) || (packagingLayout && ((row <= 2 && column >= 1) || row >= 4) && column < (profileLimits?.columns ?? 0)) || (ipcLayout && ((column >= 2 && row < 3) || (row >= 5 && column <= 1))) || (profileLimits && !packagingLayout && !equipmentLayout && !ipcLayout && !analyticalLayout && !stabilityLayout && !otherDataLayout && ((column === 0 && row >= 2) || (row === 0 && column === 1) || (row >= 2 && column >= 1 && column < profileLimits.columns))) || (analyticalLayout && ((row < 3 && column >= 5) || (row >= 3 && column <= 4))) || (stabilityLayout && column >= 1 && row <= 1) ? 'pointer' : undefined,
+            cursor: (otherDataLayout && row >= 1 && !isOtherDataBreakerRow(sheet, row) && controlStrategySection(column)) || (equipmentLayout && (((column === 0 && row >= (equipmentProcessKind(sheet.name).packaging ? 5 : 4) && !isEquipmentBreakerRow(sheet, row)) || (column >= 1 && row >= (equipmentProcessKind(sheet.name).packaging ? 5 : 4) && !isEquipmentBreakerRow(sheet, row) && Boolean(sheet.cells[`${row}:0`]?.trim()))) || (column >= 1 && row < (equipmentProcessKind(sheet.name).packaging ? 3 : 2)))) || (packagingLayout && ((row <= 2 && column >= 1) || row >= 4) && column < (profileLimits?.columns ?? 0)) || (ipcLayout && ((column >= 2 && row < 3) || (row >= 5 && column <= 1))) || (profileLimits && !packagingLayout && !equipmentLayout && !ipcLayout && !analyticalLayout && !stabilityLayout && !otherDataLayout && ((column === 0 && row >= 2) || (row === 0 && column === 1) || (row >= 2 && column >= 1 && column < profileLimits.columns))) || (analyticalLayout && ((row < 3 && column >= 5) || (row >= 3 && column <= 4))) || (stabilityLayout && column >= 1 && row <= 1) ? 'pointer' : undefined,
             borderTop: style?.borderTop ? `1px ${style.borderStyle ?? 'solid'} ${style.borderColor ?? '#202124'}` : undefined,
             borderRight: style?.borderRight ? `1px ${style.borderStyle ?? 'solid'} ${style.borderColor ?? '#202124'}` : undefined,
             borderBottom: style?.borderBottom ? `1px ${style.borderStyle ?? 'solid'} ${style.borderColor ?? '#202124'}` : undefined,
@@ -2034,6 +2049,34 @@ export function EquipmentSpreadsheet({
           workbook={workbook}
           onClose={() => setReportOpen(false)}
           onError={onError}
+        />
+      ) : null}
+      {chartDraft && profileReport ? (
+        <ProfileReportDialog
+          productCode={profileReport.productCode}
+          client={profileReport.client}
+          productName={profileReport.productName}
+          section={profileReport.section}
+          sheetName={sheet.name}
+          appendix={`APPENDIX 5A.1: GRAPH OF ${chartDraft.title.toUpperCase()} TEST RESULT`}
+          layoutNote={`This report is the ${chartDraft.title} chart on ${sheet.name}. The header and footer are remembered when you generate another chart. The inference is on the next page.`}
+          coverageNote="These batches are the points on this chart. Tick one batch, then tick another to include every batch between them."
+          downloadName={profileReportName(profileReport.productCode, profileReport.section, `${sheet.name} ${chartDraft.title}`)}
+          onClose={() => setChartDraft(null)}
+          onError={onError}
+          build={async (layout, batches) => {
+            const prepared = prepareChartReport(chartDraft, batches)
+            const png = await svgToPng(prepared.figure.svg, prepared.figure.width, prepared.figure.height)
+            return buildChartReportDoc({
+              layout,
+              stage: chartDraft.stage,
+              appendix: prepared.appendix,
+              headers: prepared.headers,
+              rows: prepared.rows,
+              inference: prepared.inference,
+              image: { png, cx: 6134735, cy: 4112260 },
+            })
+          }}
         />
       ) : null}
       {printOpen && profileLayout ? (
@@ -3214,6 +3257,30 @@ export function EquipmentSpreadsheet({
           }}
         />
       ) : null}
+      {strategyTarget ? (
+        <ControlStrategyDialog
+          key={`${strategyTarget.row}:${strategyTarget.section}`}
+          productCode={profileReport?.productCode ?? ''}
+          section={strategyTarget.section}
+          initial={readControlStrategy(sheet, strategyTarget.row)}
+          step={String(sheet.cells[`${strategyTarget.row}:0`] ?? '')}
+          procedure={String(sheet.cells[`${strategyTarget.row}:1`] ?? '')}
+          onCancel={() => setStrategyTarget(null)}
+          onSave={(link) => {
+            const target = strategyTarget
+            try {
+              const next = writeControlStrategy(sheet, target.row, link, target.section)
+              guard(() => apply(
+                { ...workbook, sheets: workbook.sheets.map((item) => (item.id === sheet.id ? next : item)) },
+                { action: 'CELL_UPDATED', range: target.section, oldValue: null, newValue: target.section },
+              ))
+              if (!readOnly) setStrategyTarget(null)
+            } catch (err) {
+              onError(err instanceof Error ? err.message : 'The control strategy entry could not be saved.')
+            }
+          }}
+        />
+      ) : null}
       {materialOpen ? (
         <ProfileMaterialDialog
           key={materialMode}
@@ -3342,10 +3409,10 @@ export function EquipmentSpreadsheet({
         </Modal>
       ) : null}
       {analyticalLayout ? (
-        <AnalyticalTrendPanel sheet={sheet} open={ipcPanelOpen} onToggle={() => setIpcPanelOpen((open) => !open)} />
+        <AnalyticalTrendPanel sheet={sheet} open={ipcPanelOpen} onToggle={() => setIpcPanelOpen((open) => !open)} onChart={setChartDraft} />
       ) : null}
       {stabilityLayout ? (
-        <StabilityTrendPanel sheet={sheet} open={ipcPanelOpen} onToggle={() => setIpcPanelOpen((open) => !open)} />
+        <StabilityTrendPanel sheet={sheet} open={ipcPanelOpen} onToggle={() => setIpcPanelOpen((open) => !open)} onChart={setChartDraft} />
       ) : null}
       {ipcLayout && sheet.snippets?.['ipc-run-column'] ? (
         <aside className={`eq-ipc-panel${ipcPanelOpen ? '' : ' is-collapsed'}`} aria-label="Run chart">
@@ -3364,6 +3431,7 @@ export function EquipmentSpreadsheet({
               column={Number(sheet.snippets['ipc-run-column'])}
               usl={Number(sheet.snippets['ipc-run-usl'])}
               lsl={Number(sheet.snippets['ipc-run-lsl'])}
+              onGenerate={(chart) => setChartDraft(batchChartDraft(sheet, chart, 0, 5, Number(sheet.snippets?.['ipc-run-usl']), Number(sheet.snippets?.['ipc-run-lsl'])))}
             />
           ) : null}
         </aside>
@@ -3772,7 +3840,7 @@ function StabilityPlotFrame({ label, yMin, yMax, yTicks, xMin, xMax, children }:
   )
 }
 
-function StabilityObservedChart({ trend }: { trend: StabilityTrend }) {
+function StabilityObservedChart({ trend, onGenerate }: { trend: StabilityTrend; onGenerate?: () => void }) {
   const values = trend.series.flatMap((item) => item.points.map((point) => point.value))
   const sole = trend.series.length === 1 ? trend.series[0] : null
   const samples = [...values, trend.median, sole?.ucl, sole?.lcl, trend.usl, trend.lsl].filter((value): value is number => value != null && Number.isFinite(value))
@@ -3793,6 +3861,7 @@ function StabilityObservedChart({ trend }: { trend: StabilityTrend }) {
         <div className="min-w-0">
           <h2 className="m-0 text-base font-semibold leading-5 tracking-tight text-slate-900">{trend.title}</h2>
           {trend.usl != null && trend.lsl != null ? <p className="m-0 mt-0.5 text-xs leading-4 text-slate-600">{trend.lsl} - {trend.usl}{trend.unit ? ` ${trend.unit}` : ''}</p> : null}
+          {onGenerate ? <button type="button" className="eq-holding-apply" onClick={onGenerate}>Generate Report</button> : null}
         </div>
       </div>
       {trend.series.length ? (
@@ -3870,7 +3939,56 @@ function StabilityForecastChart({ trend, forecast, points }: { trend: StabilityT
   )
 }
 
-function StabilityTrendPanel({ sheet, open, onToggle }: { sheet: EquipmentSheet; open: boolean; onToggle: () => void }) {
+function columnLabels(sheet: EquipmentSheet, column: number, headerRows: number): string[] {
+  return Object.keys(sheet.cells ?? {}).flatMap((key) => {
+    const [row, cellColumn] = key.split(':').map(Number)
+    const label = String(sheet.cells[key] ?? '').trim()
+    return cellColumn === column && row >= headerRows && label ? [{ row, label }] : []
+  }).sort((left, right) => left.row - right.row).map((item) => item.label)
+}
+
+function batchChartDraft(sheet: EquipmentSheet, chart: IpcRunChart, labelColumn: number, headerRows: number, usl: number, lsl: number): ChartDraft {
+  const labels = columnLabels(sheet, labelColumn, headerRows)
+  const series = chart.series.length ? chart.series : [{ column: 0, name: chart.title || 'Series', points: chart.points, ucl: null, lcl: null }]
+  return {
+    title: chart.title || 'Line graph',
+    stage: sheet.name,
+    specification: chart.specification,
+    usl: Number.isFinite(usl) ? usl : null,
+    lsl: Number.isFinite(lsl) ? lsl : null,
+    mode: 'batches',
+    series: series.map((item) => ({
+      name: item.name,
+      keys: labels,
+      points: item.points.flatMap((point) => {
+        const label = labels[chart.batches.indexOf(point.batch)] ?? ''
+        return label ? [{ x: label, value: point.value }] : []
+      }),
+    })),
+  }
+}
+
+function stabilityChartDraft(sheet: EquipmentSheet, trend: StabilityTrend): ChartDraft {
+  return {
+    title: trend.title,
+    stage: sheet.name,
+    specification: trend.usl != null && trend.lsl != null ? `${trend.lsl} - ${trend.usl}${trend.unit ? ` ${trend.unit}` : ''}` : '',
+    usl: trend.usl,
+    lsl: trend.lsl,
+    mode: 'studies',
+    series: trend.series.map((series) => {
+      const unique = String(sheet.cells[`0:${series.column}`] ?? '').trim()
+      return {
+        name: unique || series.name,
+        keys: [unique, series.name].filter(Boolean),
+        points: series.points.map((point) => ({ x: point.label, value: point.value })),
+      }
+    }),
+    notes: trend.forecasts.map((forecast) => ({ key: forecast.batch, text: `${forecast.batch}: ${forecast.inference}` })),
+  }
+}
+
+function StabilityTrendPanel({ sheet, open, onToggle, onChart }: { sheet: EquipmentSheet; open: boolean; onToggle: () => void; onChart: (draft: ChartDraft) => void }) {
   const trend = stabilityTrend(sheet)
   return (
     <aside className={`eq-ipc-panel${open ? '' : ' is-collapsed'}`} aria-label="Stability chart">
@@ -3885,7 +4003,7 @@ function StabilityTrendPanel({ sheet, open, onToggle }: { sheet: EquipmentSheet;
       </button>
       {open ? (
         <>
-          <StabilityObservedChart trend={trend} />
+          <StabilityObservedChart trend={trend} onGenerate={() => onChart(stabilityChartDraft(sheet, trend))} />
           {trend.forecasts.map((forecast) => (
             <StabilityForecastChart key={forecast.batch} trend={trend} forecast={forecast} points={trend.series.find((item) => item.name === forecast.batch)?.points ?? []} />
           ))}
@@ -4135,7 +4253,7 @@ function parameterDraft(value: string | undefined, placeholder: string) {
   return text === placeholder ? '' : text
 }
 
-function AnalyticalTrendPanel({ sheet, open, onToggle }: { sheet: EquipmentSheet; open: boolean; onToggle: () => void }) {
+function AnalyticalTrendPanel({ sheet, open, onToggle, onChart }: { sheet: EquipmentSheet; open: boolean; onToggle: () => void; onChart: (draft: ChartDraft) => void }) {
   const parameters = analyticalParameters(sheet).filter((item) => item.kind === 'quantitative')
   const [column, setColumn] = useState(parameters[0]?.column ?? 0)
   const current = parameters.find((item) => item.column === column) ?? parameters[0]
@@ -4162,7 +4280,7 @@ function AnalyticalTrendPanel({ sheet, open, onToggle }: { sheet: EquipmentSheet
                 </select>
               </label>
             ) : null}
-            <IpcLineChart prepared={chart} source={null} column={current.column} usl={Number(current.usl)} lsl={Number(current.lsl)} />
+            <IpcLineChart prepared={chart} source={null} column={current.column} usl={Number(current.usl)} lsl={Number(current.lsl)} onGenerate={(currentChart) => onChart(batchChartDraft(sheet, currentChart, 1, 3, Number(current.usl), Number(current.lsl)))} />
           </>
         ) : <p className="m-0 px-4 text-sm text-slate-600">Mark a parameter as quantitative and enter its USL and LSL to trend results.</p>
       ) : null}
@@ -4559,7 +4677,7 @@ function observationRows(values: number[]): string[][] {
   ]
 }
 
-function IpcLineChart({ source, column, usl, lsl, prepared }: { source: EquipmentSheet | null; column: number; usl: number; lsl: number; prepared?: IpcRunChart | null }) {
+function IpcLineChart({ source, column, usl, lsl, prepared, onGenerate }: { source: EquipmentSheet | null; column: number; usl: number; lsl: number; prepared?: IpcRunChart | null; onGenerate?: (chart: IpcRunChart) => void }) {
   const [hidden, setHidden] = useState<number[]>([])
   const full = prepared !== undefined ? prepared : (source ? ipcRunChart(source, column, usl, lsl) : null)
   const visibleColumns = (full?.series ?? []).map((item) => item.column).filter((item) => !hidden.includes(item))
@@ -4601,6 +4719,7 @@ function IpcLineChart({ source, column, usl, lsl, prepared }: { source: Equipmen
         <div className="min-w-0">
           <h2 className="m-0 text-base font-semibold leading-5 tracking-tight text-slate-900">{chart?.title || 'Line graph'}</h2>
           {chart?.specification ? <p className="m-0 mt-0.5 text-xs leading-4 text-slate-600">{chart.specification}</p> : null}
+          {onGenerate && chart ? <button type="button" className="eq-holding-apply" onClick={() => onGenerate(chart)}>Generate Report</button> : null}
         </div>
       </div>
       {chart ? (

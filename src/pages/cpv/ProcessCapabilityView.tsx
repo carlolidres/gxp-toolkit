@@ -2,6 +2,11 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Gauge } from 'lucide-react'
 
 import { CAPABILITY_RECENT_COUNT, capabilityInference, capabilityStats, processCapabilityReports, scopedCapabilityValues, type CapabilityScope, type CapabilityStats, type ProcessCapabilityReport } from '../../features/cpv/processCapability'
+import { capabilityChartSvgs, svgToPng } from '../../features/cpv/reportFigures'
+import { buildCapabilityReportDoc, capabilityRowsFor } from '../../features/cpv/visualReportDoc'
+import type { ReportLayout } from '../../features/cpv/profileReportDoc'
+import { profileReportName } from '../../features/cpv/profileReportDoc'
+import { ProfileReportDialog } from '../vmp/ProfileReportDialog'
 
 const PLOT = { left: 46, right: 14, top: 16, bottom: 24, width: 320, height: 168 }
 
@@ -243,7 +248,7 @@ function Inference({ title, paragraphs }: { title: string; paragraphs: string[] 
   )
 }
 
-function ReportBody({ report, total, scope, onScope }: { report: ProcessCapabilityReport; total: number; scope: CapabilityScope; onScope: (scope: CapabilityScope) => void }) {
+function ReportBody({ report, total, scope, onScope, onReport }: { report: ProcessCapabilityReport; total: number; scope: CapabilityScope; onScope: (scope: CapabilityScope) => void; onReport: () => void }) {
   const stats = report.stats
   const label = parameterLabel(report)
   const inference = capabilityInference(report, report.values, stats, scope, total)
@@ -252,6 +257,7 @@ function ReportBody({ report, total, scope, onScope }: { report: ProcessCapabili
       <section className="capability-block">
         <div className="pcv-block-head">
           <h2>Descriptive Statistics: {label}</h2>
+          <button type="button" className="eq-holding-apply" onClick={() => onReport()}>Generate Report</button>
           <div className="pcv-scope" role="group" aria-label="Results included">
             <button type="button" aria-pressed={scope === 'all'} onClick={() => onScope('all')}>All entries</button>
             <button type="button" aria-pressed={scope === 'latest-30'} onClick={() => onScope('latest-30')}>Latest 30</button>
@@ -301,10 +307,11 @@ function ReportBody({ report, total, scope, onScope }: { report: ProcessCapabili
   )
 }
 
-export function ProcessCapabilityView({ productCode }: { productCode: string }) {
+export function ProcessCapabilityView({ productCode, client = '', productName = '' }: { productCode: string; client?: string; productName?: string }) {
   const reports = useMemo(() => processCapabilityReports(productCode), [productCode])
   const [activeId, setActiveId] = useState(reports[0]?.id ?? '')
   const [scope, setScope] = useState<CapabilityScope>('all')
+  const [reportOpen, setReportOpen] = useState(false)
   useEffect(() => {
     if (!reports.some((report) => report.id === activeId)) setActiveId(reports[0]?.id ?? '')
   }, [reports, activeId])
@@ -318,7 +325,7 @@ export function ProcessCapabilityView({ productCode }: { productCode: string }) 
   return (
     <section className="capability-report" aria-label="Process capability">
       <div className="capability-body">
-        {shown && active ? <ReportBody report={shown} total={active.values.length} scope={scope} onScope={setScope} /> : (
+        {shown && active ? <ReportBody report={shown} total={active.values.length} scope={scope} onScope={setScope} onReport={() => setReportOpen(true)} /> : (
           <div className="capability-empty">
             <Gauge aria-hidden="true" size={28} />
             <h2>No quantitative parameters yet</h2>
@@ -344,6 +351,50 @@ export function ProcessCapabilityView({ productCode }: { productCode: string }) 
           </div>
         </div>
       ) : null}
+      {reportOpen && active ? (
+        <ProfileReportDialog
+          productCode={productCode}
+          client={client}
+          productName={productName}
+          section="process-capability"
+          sheetName={active.title}
+          appendix="APPENDIX 6A: EVALUATION OF PROCESS CAPABILITY"
+          layoutNote={`This report is ${active.parameter} on ${active.stage}. The header and footer are remembered when you generate another report.`}
+          coverageNote="These batches are the results for this parameter. Tick one batch, then tick another to include every batch between them."
+          downloadName={profileReportName(productCode, 'process-capability', active.title)}
+          onClose={() => setReportOpen(false)}
+          onError={() => undefined}
+          build={(layout, batches) => capabilityDocument(active, layout, batches)}
+        />
+      ) : null}
     </section>
   )
+}
+
+async function capabilityDocument(report: ProcessCapabilityReport, layout: ReportLayout, batches: string[]) {
+  const rows = capabilityRowsFor(report.labels, report.values, batches)
+  const figures = capabilityChartSvgs({
+    parameter: report.parameter,
+    stage: report.stage,
+    unit: report.unit,
+    lsl: report.lsl,
+    usl: report.usl,
+    target: report.target,
+    values: rows.map((row) => row.value),
+  })
+  const images = await Promise.all(figures.map(async (figure, index) => ({
+    png: await svgToPng(figure.svg, figure.width, figure.height),
+    cx: index >= 3 ? 6126480 : 5486400,
+    cy: index >= 3 ? 4594860 : 3657600,
+  })))
+  return buildCapabilityReportDoc({
+    layout,
+    stage: report.stage,
+    parameter: report.parameter,
+    unit: report.unit,
+    lsl: report.lsl,
+    usl: report.usl,
+    rows,
+    images,
+  })
 }
