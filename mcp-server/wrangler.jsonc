@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "gxp-toolkit-mcp",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-08",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "traces": {
+      "enabled": false
+    }
+  },
+  "vars": {
+    "ISSUER": "https://gxp-toolkit-mcp.carlolidres.workers.dev",
+    "MCP_RESOURCE": "https://gxp-toolkit-mcp.carlolidres.workers.dev/mcp"
+  },
+  "kv_namespaces": [
+    {
+      "binding": "OAUTH_KV",
+      "id": "148049a9b0d9401f98a8651888416cb2"
+    }
+  ]
+}
