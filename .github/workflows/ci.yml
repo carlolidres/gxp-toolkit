@@ -1,0 +1,51 @@
+name: CI
+
+# Verifies pull requests and the default branch. Does not deploy and does not
+# read Supabase or billing secrets. Pages publish stays in deploy-pages.yml.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, test, and build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check
+        run: npm run type-check
+
+      - name: Test
+        run: npm run test
+
+      - name: Build
+        run: npm run build
+        env:
+          # Match the Pages base path and CPV flag. Leave Supabase unset so
+          # this job stays in mock mode and does not embed an anon key.
+          VITE_BASE_PATH: /gxp-toolkit/
+          VITE_ENABLE_CPV: "true"
