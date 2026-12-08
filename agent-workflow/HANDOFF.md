@@ -1,6 +1,20 @@
 # Current Handoff
 
-Last Updated: `2026-12-07`
+Last Updated: `2026-12-08`
+
+## Read-only remote MCP (2026-12-08)
+
+A read-only remote MCP server for the production GxP Toolkit database is in `mcp-server/` on an unmerged branch. It is a Cloudflare Worker (`gxp-toolkit-mcp`, Streamable HTTP at `/mcp`, OAuth 2.1, KV `OAUTH_KV`). It is not deployed. Callers sign in as a real app user. Reads send that user's Supabase JWT and the anon key, so existing row-level security still decides visibility. No schema, policy, role, approval, e-signature, audit, or React app behavior change. The KV id is still the placeholder `00000000000000000000000000000000`. The owner creates the free-plan namespace, sets the Worker secrets, and deploys. Steps are in `mcp-server/README.md`. The CPV plan in `PLAN.md` was left as-is. The Supabase Preview migration-drift failure was not touched.
+
+Tools: `whoami`, `list_documents`, `get_document`, `list_validations`, `search`.
+
+| Check | Result |
+|---|---|
+| MCP `npm run lint`, `typecheck`, `test`, `build` (`wrangler deploy --dry-run`) | PASS. 14 tests. Dry-run bundle only; not deployed |
+| App `npm run lint` | PASS (0 errors, 26 warnings) |
+| App `npm run type-check` | PASS |
+| App `npm run test` | PASS (78 files, 364 tests) |
+| App `npm run build` | PASS |
 
 ## Operational baseline and CI guards (2026-12-07)
 

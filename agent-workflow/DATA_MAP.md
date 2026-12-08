@@ -1,6 +1,6 @@
 # Data Map
 
-Last Updated: `2026-08-22`
+Last Updated: `2026-12-08`
 
 ## Purpose
 
@@ -23,6 +23,12 @@ This is a concise human map. It does not replace executable SQL.
 Current status: Core VMP tables, **eDoc reference schema**, APQR, and **CPV** (`database/sqlite/cpv_schema.sql`) are in `database/sqlite/`. Regenerate with `npm run db:map`. No Supabase CPV migration until SQLite validation (C16).
 
 Workflow app status: `workflow-app/` uses its own local SQLite store for approval workflow tracking. It is not the VRMS application schema and is not deployed with the Vite app.
+
+## Read-only MCP
+
+`mcp-server/` is a separate Cloudflare Worker. It is not a Supabase migration and it does not add tables, policies, or grants. Each caller signs in with Supabase Auth. Queries send that user's JWT plus the anon key. Existing policies still decide visibility.
+
+The worker may SELECT only `profiles` (no signature image or avatar), `edoc_documents` (metadata, no files or hashes), `routing_documents` (no signatory tracker), and `apqr_scheduler_entries` (schedule identity, no billing columns). PayMongo, subscription, billing, signature, and certificate tables are not queried.
 
 ## Supabase Sources
 

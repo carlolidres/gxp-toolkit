@@ -1,0 +1,44 @@
+export const READ_SCOPE = "mcp:read";
+
+// Root tables this worker may SELECT. Billing, payment, signature images,
+// file objects, and certificate secrets are intentionally absent.
+export const ALLOWED_TABLES = [
+  "profiles",
+  "edoc_documents",
+  "routing_documents",
+  "apqr_scheduler_entries",
+] as const;
+
+export type AllowedTable = (typeof ALLOWED_TABLES)[number];
+
+const AUTH_TOKEN_PATH = "/auth/v1/token";
+
+export function accountBlockReason(profile: { active?: boolean } | null): string | null {
+  if (!profile) return "No GxP Toolkit profile exists for this user.";
+  if (profile.active !== true) return "This account is not active in GxP Toolkit.";
+  return null;
+}
+
+export function assertAllowedTable(table: string): asserts table is AllowedTable {
+  if (!ALLOWED_TABLES.includes(table as AllowedTable)) {
+    throw new Error("That table is not available.");
+  }
+}
+
+export function assertAuthTokenRequest(method: string, path: string): void {
+  if (method !== "POST" || path !== AUTH_TOKEN_PATH) {
+    throw new Error("Supabase auth calls are limited to the token endpoint.");
+  }
+}
+
+export function assertAuthUserRead(method: string, path: string): void {
+  if (method !== "GET" || path !== "/auth/v1/user") {
+    throw new Error("User confirmation is limited to the auth user endpoint.");
+  }
+}
+
+export function assertRestRead(method: string, path: string): void {
+  if (method !== "GET") throw new Error("Database calls are read-only.");
+  if (!path.startsWith("/rest/v1/")) throw new Error("Database calls must use the REST API.");
+  if (path.includes("/rpc/") || path.includes("/rpc")) throw new Error("Database functions are not available.");
+}

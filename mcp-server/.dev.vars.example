@@ -1,0 +1,8 @@
+# Copy to .dev.vars for `npx wrangler dev`. Never commit .dev.vars.
+# Use the GxP Toolkit PRODUCTION project (the same URL and anon key the
+# GitHub Pages app was built with). The anon key is public in that web app.
+# Do not put the service role key here.
+SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+SUPABASE_ANON_KEY=
+# openssl rand -base64 32
+TOKEN_ENCRYPTION_KEY=
