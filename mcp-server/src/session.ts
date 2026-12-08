@@ -10,6 +10,8 @@ export interface GrantProps {
   supabaseAccessToken: string;
   supabaseRefreshToken: string;
   supabaseExpiresAt: number;
+  // Set only when the user approves the current consent page. Older grants omit it.
+  edits?: boolean;
 }
 
 const LOGIN_PREFIX = "gxp-toolkit-login:";
@@ -18,7 +20,11 @@ export function loginKey(handle: string): string {
   return `${LOGIN_PREFIX}${handle}`;
 }
 
-export function grantPropsFrom(session: PasswordSession, profile: { full_name?: string; role?: string }): GrantProps {
+export function grantPropsFrom(
+  session: PasswordSession,
+  profile: { full_name?: string; role?: string },
+  edits = false,
+): GrantProps {
   return {
     userId: session.userId,
     email: session.email,
@@ -27,7 +33,14 @@ export function grantPropsFrom(session: PasswordSession, profile: { full_name?: 
     supabaseAccessToken: session.accessToken,
     supabaseRefreshToken: session.refreshToken,
     supabaseExpiresAt: session.expiresAt,
+    edits,
   };
+}
+
+export function nextGrantProps(current: GrantProps, session: PasswordSession): GrantProps {
+  const next = grantPropsFrom(session, { full_name: current.fullName, role: current.role }, current.edits === true);
+  next.email = session.email || current.email;
+  return next;
 }
 
 // ponytail: OAuth access tokens expire 120s before the Supabase JWT so the client refreshes first.
@@ -52,6 +65,7 @@ export function parseGrantProps(value: unknown): GrantProps {
     supabaseAccessToken: props.supabaseAccessToken,
     supabaseRefreshToken: props.supabaseRefreshToken,
     supabaseExpiresAt: props.supabaseExpiresAt,
+    edits: props.edits === true,
   };
 }
 
@@ -63,8 +77,7 @@ export async function exchangeSupabaseTokens(options: TokenExchangeCallbackOptio
   try {
     const session = await refreshSession(options.env, current.supabaseRefreshToken);
     if (session.userId !== current.userId) throw invalidGrant();
-    const next = grantPropsFrom(session, { full_name: current.fullName, role: current.role });
-    next.email = session.email || current.email;
+    const next = nextGrantProps(current, session);
     return { newProps: next, accessTokenTTL: accessTokenTtlSeconds(next.supabaseExpiresAt) };
   } catch (error) {
     if (error instanceof OAuthError) throw error;

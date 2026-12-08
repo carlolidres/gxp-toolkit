@@ -44,7 +44,7 @@ test("unauthenticated MCP calls are rejected", async () => {
 
   const home = await provider.fetch(new Request(`${urls.issuer}/`), env as never, ctx as never);
   assert.equal(home.status, 200);
-  assert.match(await home.text(), /Read-only/);
+  assert.match(await home.text(), /cannot be deleted/);
 });
 
 class MemoryKv {

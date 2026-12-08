@@ -1,8 +1,8 @@
 # GxP Toolkit MCP (production)
 
-Read-only remote MCP server for the GxP Toolkit production database. ChatGPT, n8n, and Grok Bot sign in as a real app user. Every query uses that user's Supabase JWT and the anon key, so the existing row-level security decides what comes back.
+Remote MCP server for the GxP Toolkit production database. ChatGPT, n8n, and Grok Bot sign in as a real app user. Every read and write uses that user's Supabase JWT and the anon key, so the existing row-level security decides what that user can see or change.
 
-This folder does not change the React app, Supabase schema, RLS policies, roles, approvals, e-signatures, or audit trail.
+This folder does not change the React app, Supabase schema, RLS policies, roles, approvals, e-signatures, or audit trail. It does not use a service-role key.
 
 ## Why Cloudflare Workers
 
@@ -20,19 +20,53 @@ Tool-call logs are Workers Logs in the Cloudflare dashboard (Observability on th
 
 ## Tools
 
-All five are read-only. Results are capped (default 20, max 50, offset max 200). Search max 20 per kind. Long text is shortened to 400 characters.
+Read results are capped (default 20, max 50, offset max 200). Search max 20 per kind. Long text is shortened to 400 characters. Write tools change one row and return that same non-sensitive metadata. Unknown columns are rejected. There is no delete tool.
 
-| Tool | Reads | Notes |
+| Tool | Access | Notes |
 |---|---|---|
-| `whoami` | `auth` user + `profiles` | Looks up `profiles.auth_user_id`. No signature image or avatar |
-| `list_documents` | `edoc_documents` | Metadata only: number, title, type, status, dates |
-| `get_document` | `edoc_documents` | One row by `id`. Description is shortened |
-| `list_validations` | `routing_documents` | VRMS protocol/report routing. Optional `routing_tracker` or `doc_tracer` returns that row. No signatory tracker |
-| `search` | `edoc_documents`, `routing_documents`, `apqr_scheduler_entries` | APQR hits are active schedule rows (product, code, APQR id). No billing columns |
+| `whoami` | Read `auth` user + `profiles` | Looks up `profiles.auth_user_id`. No signature image or avatar |
+| `list_documents` | Read `edoc_documents` | Metadata only: number, title, type, status, dates |
+| `get_document` | Read `edoc_documents` | One row by `id`. Description is shortened |
+| `list_validations` | Read `routing_documents` | VRMS protocol/report routing. Optional `routing_tracker` or `doc_tracer` returns that row. No signatory tracker |
+| `search` | Read `edoc_documents`, `routing_documents`, `apqr_scheduler_entries` | APQR hits are active schedule rows (product, code, APQR id). No billing columns |
+| `create_document` | Insert `edoc_documents` | Draft metadata only. See editable fields below |
+| `update_document` | Update `edoc_documents` | Ordinary metadata on one id |
+| `update_validation` | Update `routing_documents` | Ordinary text on one routing tracker. No insert |
+
+### Editable fields
+
+`create_document` requires `document_number` and `title`. It sets `organization_id` and `owner_id` from the signed-in profile. The account must have exactly one active eDoc organization. This connector does not create an organization. It does not send `status`, so the database default `draft` applies. The billing trigger that consumes a document send runs only when status is `ready_for_routing`, so this insert does not consume one. No file, version, route, or sign-off row is created.
+
+`update_document` accepts any of these, at least one: `document_number`, `title`, `description`, `document_type`, `category`, `department_name`, `business_unit_name`, `confidentiality`, `priority` (`low`, `normal`, `high`, `urgent`), `due_at` (date or timestamp, or null), `retention_class`, `tags` (up to 20 short strings).
+
+The existing eDoc update policy still applies. A change is saved only when the caller is the owner or an admin and the current status is `draft`, `preparing`, or `returned`. The tool never sends a new status. If no row comes back, nothing was changed.
+
+`update_validation` accepts any of these, at least one: `equipment_product`, `category`, `il_tag` (or null), `report_protocol`, `batch_no`, `client_name`, `department`, `target_completion_date` (`YYYY-MM-DD` or null), `remarks`. The server sets `updated_at` and `updated_by` from the signed-in email. `report_protocol` is the report or protocol label, not a routing action.
+
+### Excluded fields
+
+| Field | Why it is not writable |
+|---|---|
+| `status` on eDoc and validation records | Workflow state. Validation status has no default, so a new validation row cannot be added without writing it |
+| `sent_routing_to`, `email`, `date_sent` | Who the validation is routed to, and when it was sent |
+| `prepared_by`, `date_prepared`, `checked_by`, `date_checked` | Preparer and checker identity. Checking is approval-adjacent, not ordinary description |
+| `signatories`, `total_routing_duration`, `routing_completed_at` | Sign-off tracker and closure |
+| `routing_tracker`, `doc_tracer` | Validation identity. The tracker cannot change after creation, and the tracer stays unique |
+| `owner_id`, `organization_id` | Permission and tenancy. The server sets them on document create. Callers cannot pass or change them |
+| `role`, `active`, `permission_level`, `membership_role` | Account and membership permissions |
+| `current_version_number`, `lock_version` | Version and concurrency counters |
+| `id`, `created_at` | Identity and system timestamps. `updated_at` is set by the server, not the caller |
+| `updated_by` | Server sets it from the signed-in email. Callers cannot pass it |
+| Files, hashes, object keys, certificates, signature images | Out of scope, same as the read tools |
+| `audit_events`, `edoc_audit_events` | Audit history. These tools do not insert, edit, or delete audit rows. A direct metadata update is not copied into the audit log, because no database trigger does that |
+| APQR schedule rows | `product_status` and `commitment_schedule_status` are schedule state, and the other columns are not clearly separate from it |
+| `profiles` | Role and active flag are permissions |
+
+Delete is not implemented. Approve, sign, reject, return, close, cancel, and archive are not tools, and those words are rejected if sent as fields.
 
 Not included, because they are not in this production database or they are out of scope: CPV workbooks, VMP equipment sheets stored in the browser, PayMongo and other billing tables, e-signature images, PDF object keys, and certificate secrets.
 
-Inactive accounts (`profiles.active` is not true) cannot finish sign-in. An existing connector keeps its Supabase session until that session ends. Row-level security still applies on every read.
+Inactive accounts (`profiles.active` is not true) cannot finish sign-in. Row-level security still applies on every read and write.
 
 ## Secrets and settings the owner must add
 
@@ -79,7 +113,9 @@ Server URL for every client:
 https://gxp-toolkit-mcp.carlolidres.workers.dev/mcp
 ```
 
-The client follows the `401` to `/.well-known/oauth-protected-resource`, registers itself (dynamic client registration or a client metadata document), and opens the sign-in page. Sign in with a GxP Toolkit email and password, then choose **Allow read access**. The password is sent to Supabase Auth and is not stored.
+The client follows the `401` to `/.well-known/oauth-protected-resource`, registers itself (dynamic client registration or a client metadata document), and opens the sign-in page. Sign in with a GxP Toolkit email and password, then choose **Allow read and limited edits**. The password is sent to Supabase Auth and is not stored.
+
+Connections approved before limited edits existed stay read-only. Refreshing a token does not add edit permission. Sign in again and allow limited edits. The OAuth scope name is still `mcp:read`. Edit permission is a flag stored on that grant.
 
 ### ChatGPT
 

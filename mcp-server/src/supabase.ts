@@ -1,4 +1,5 @@
-import { assertAllowedTable, assertAuthTokenRequest, assertAuthUserRead, assertRestRead, type AllowedTable } from "./access";
+import { assertAllowedTable, assertAuthTokenRequest, assertAuthUserRead, assertRestRead, assertRestWrite, type AllowedTable } from "./access";
+import { assertUpdateTarget, assertWriteBody } from "./fields";
 
 const AUTH_TOKEN_PATH = "/auth/v1/token";
 
@@ -29,9 +30,24 @@ export interface SelectSpec {
   order?: string;
 }
 
+export interface MutateSpec {
+  table: "edoc_documents" | "routing_documents";
+  select: string;
+  body: Record<string, unknown>;
+}
+
+export interface UpdateSpec extends MutateSpec {
+  filters: Record<string, string>;
+}
+
 export interface ReadDb {
   select(spec: SelectSpec): Promise<Record<string, unknown>[]>;
   currentUser(): Promise<AuthUser>;
+}
+
+export interface UserDb extends ReadDb {
+  insert(spec: MutateSpec): Promise<Record<string, unknown>[]>;
+  update(spec: UpdateSpec): Promise<Record<string, unknown>[]>;
 }
 
 export class SignInError extends Error {
@@ -126,7 +142,7 @@ export async function restGet(
   return body.filter((row): row is Record<string, unknown> => !!row && typeof row === "object" && !Array.isArray(row));
 }
 
-export function createReadDb(config: SupabaseConfig, accessToken: string): ReadDb {
+export function createReadDb(config: SupabaseConfig, accessToken: string): UserDb {
   return {
     select(spec) {
       return restGet(config, accessToken, spec.table, {
@@ -136,6 +152,18 @@ export function createReadDb(config: SupabaseConfig, accessToken: string): ReadD
         offset: String(spec.offset),
         ...(spec.order ? { order: spec.order } : {}),
       });
+    },
+    insert(spec) {
+      assertWriteBody(spec.table, "insert", spec.body);
+      return restWrite(config, accessToken, "POST", spec.table, "insert", { select: spec.select }, spec.body);
+    },
+    update(spec) {
+      assertUpdateTarget(spec.table, spec.filters);
+      assertWriteBody(spec.table, "update", spec.body);
+      return restWrite(config, accessToken, "PATCH", spec.table, "update", {
+        select: spec.select,
+        ...spec.filters,
+      }, spec.body);
     },
     currentUser() {
       return fetchAuthUser(config, accessToken);
@@ -185,6 +213,41 @@ async function readSession(response: Response): Promise<PasswordSession> {
     userId: body.user.id,
     email: body.user.email ?? "",
   };
+}
+
+type RestWriteMethod = "POST" | "PATCH";
+
+async function restWrite(
+  config: SupabaseConfig,
+  accessToken: string,
+  method: RestWriteMethod,
+  table: string,
+  mode: "insert" | "update",
+  query: Record<string, string>,
+  body: Record<string, unknown>,
+): Promise<Record<string, unknown>[]> {
+  assertAllowedTable(table);
+  const path = `/rest/v1/${table}`;
+  assertRestWrite(method, path);
+  assertWriteBody(table, mode, body);
+  const url = new URL(path, supabaseOrigin(config));
+  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+  const headers = authHeaders(config, accessToken);
+  headers.set("Content-Type", "application/json");
+  headers.set("Prefer", "return=representation");
+  const init = {
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(8000),
+  };
+  const response = method === "POST"
+    ? await fetch(url, { ...init, method: "POST" })
+    : await fetch(url, { ...init, method: "PATCH" });
+  if (response.status === 401) throw new SignInError("GxP Toolkit session expired. Reconnect the connector.");
+  if (!response.ok) throw new Error(await readError(response, "The change was not saved."));
+  const payload = await response.json() as unknown;
+  if (!Array.isArray(payload)) throw new Error("Unexpected write response.");
+  return payload.filter((row): row is Record<string, unknown> => !!row && typeof row === "object" && !Array.isArray(row));
 }
 
 function isUuid(value: string | undefined): value is string {

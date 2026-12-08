@@ -20,7 +20,7 @@ type AuthedContext = ExecutionContext & {
 };
 
 function createServer(env: Env, props: GrantProps): McpServer {
-  const server = new McpServer({ name: "gxp-toolkit", version: "1.0.0" });
+  const server = new McpServer({ name: "gxp-toolkit", version: "1.1.0" });
   const db = createReadDb(env, props.supabaseAccessToken);
   const actor = { userId: props.userId, email: props.email };
   for (const item of TOOLS) {
@@ -30,7 +30,7 @@ function createServer(env: Env, props: GrantProps): McpServer {
       inputSchema: item.input,
       annotations: item.annotations,
     }, async (args) => {
-      const result = await executeTool(item.name, args, db, actor);
+      const result = await executeTool(item.name, args, db, actor, undefined, props.edits === true);
       return { content: result.content, isError: result.isError === true };
     });
   }
@@ -79,7 +79,7 @@ export function createProvider(urls: PublicUrls): OAuthProvider<Env> {
     resourceMetadata: {
       resource: urls.resource,
       authorization_servers: [urls.issuer],
-      resource_name: "GxP Toolkit (read-only)",
+      resource_name: "GxP Toolkit",
       bearer_methods_supported: ["header"],
     },
     clientIdMetadataDocumentEnabled: true,
