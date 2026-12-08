@@ -261,7 +261,7 @@ export type ControlCatalogRow = {
 }
 
 export function controlCatalogRows(products: { product_code: string; product_name: string }[], kind: 'material' | 'equipment'): ControlCatalogRow[] {
-  return products.flatMap((product) => {
+  return products.flatMap((product): ControlCatalogRow[] => {
     const code = product.product_code.trim()
     if (!code) return []
     if (kind === 'equipment') {
