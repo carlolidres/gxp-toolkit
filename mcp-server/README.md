@@ -73,9 +73,9 @@ The sheet is the source of truth for schedule fields only. n8n reads the `2027 S
 
 Coverage end dates from 31 Oct 2026 through 31 Oct 2027 are in the cycle. A shorter coverage for the same client and product code updates the one full-year row it sits inside. It does not insert a second row. A completed row (`Client Approved` on the schedule or the report, or `date_client_signed`) is flagged and left unchanged. Rows in the app that are not on the sheet are flagged and are not deleted. Unknown client names are flagged. Clients are not created.
 
-Product codes split only on a comma, semicolon, slash, pipe, newline, or the word `and`. A space is not a separator. An empty token, a spaced token, or a duplicate token flags the whole cell.
+Product codes split only on a comma, semicolon, slash, pipe, newline, or the word `and`. A space is not a separator. An empty token, a spaced token, or a duplicate token flags the whole cell. If one existing row for the same client and the same coverage has a product code that splits to the same set, that one row is updated and the split codes are not inserted.
 
-Deadline, pull-out, and generation dates are stored as written. The adjustment reason `Synced from APR Sheet as written` keeps the scheduler from recalculating them. A deadline that is not coverage end plus 90 days is a warning (SOP 10.1.280) and is not changed. `Data Submission to Validation` is merged into the existing `scheduler_remarks` JSON list. That column already exists.
+Deadline, pull-out, and generation dates are stored as written. A drafting month with no day is stored as the last day of that month, and the preview warns `generation_day_assumed`. The adjustment reason `Synced from APR Sheet as written` keeps the scheduler from recalculating them. A deadline that is not coverage end plus 90 days is a warning (SOP 10.1.280) and is not changed. `Data Submission to Validation` is merged into the existing `scheduler_remarks` JSON list. That column already exists.
 
 `preview_apqr_schedule_sync` needs the limited-edits grant because it writes the run log. `apply_apqr_schedule_sync` calls one database function so the apply stays on the Workers free plan. Apply the migration before using the tools. Do not deploy the worker or apply the migration from this change.
 

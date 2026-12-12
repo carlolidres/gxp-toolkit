@@ -7,19 +7,33 @@
       "name": "Preview manually",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
-      "position": [0, 200]
+      "position": [
+        0,
+        200
+      ]
     },
     {
       "parameters": {
         "rule": {
-          "interval": [{ "field": "weeks", "triggerAtDay": [1], "triggerAtHour": 6 }]
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 6
+            }
+          ]
         }
       },
       "id": "8d2a6c1e-4b1a-4e1a-9c1a-222222222222",
       "name": "Weekly preview",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [0, 420],
+      "position": [
+        0,
+        420
+      ],
       "disabled": true,
       "notes": "Disabled until the owner turns it on. This path only previews."
     },
@@ -36,24 +50,44 @@
           "mode": "name",
           "value": "2027 Sched"
         },
-        "options": { "headerRow": 2 }
+        "options": {
+          "dataLocationOnSheet": {
+            "values": {
+              "rangeDefinition": "specifyRange",
+              "headerRow": 1,
+              "firstDataRow": 1
+            }
+          },
+          "outputFormatting": {
+            "values": {
+              "general": "FORMATTED_VALUE",
+              "date": "FORMATTED_STRING"
+            }
+          }
+        }
       },
       "id": "8d2a6c1e-4b1a-4e1a-9c1a-333333333333",
       "name": "Read 2027 Sched",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
-      "position": [280, 280],
-      "notes": "Attach your own Google Sheets credential. None is stored in this file."
+      "position": [
+        280,
+        280
+      ],
+      "notes": "Attach your own Google Sheets credential. None is stored in this file. Every row is returned. The next node finds the header by name."
     },
     {
       "parameters": {
-        "jsCode": "const items = $input.all();\nif (items.length === 0) {\n  throw new Error('The sheet returned no rows. Preview was not called.');\n}\nconst rows = items.map((item, index) => ({ row_number: index + 3, ...item.json }));\nreturn [{ json: { source_ref: '2027 Sched', header_rows: 2, rows } }];"
+        "jsCode": "// Finds the header row by the names Client and Product Code, joins Month and Year into Mon YYYY, and stops at a footer row with neither.\n\nconst MON = [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"May\", \"Jun\", \"Jul\", \"Aug\", \"Sep\", \"Oct\", \"Nov\", \"Dec\"];\nconst MONTH_INDEX = {\n  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5,\n  jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9,\n  oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,\n};\n\nfunction normHeader(value) {\n  return String(value ?? \"\").toLowerCase().replace(/[^a-z0-9]+/g, \" \").trim().replace(/\\s+/g, \" \");\n}\n\nfunction matchesAlias(header, aliases) {\n  const text = normHeader(header);\n  return aliases.some((alias) => {\n    if (text === alias) return true;\n    if (text.startsWith(`${alias} `) || text.endsWith(` ${alias}`)) return true;\n    return alias.includes(\" \") && text.includes(alias);\n  });\n}\n\nconst CLIENT_ALIASES = [\"client\", \"client name\"];\nconst CODE_ALIASES = [\"product code\"];\n\nfunction looksLikeHeaderValues(values) {\n  const texts = values.map((value) => normHeader(value));\n  return texts.some((text) => matchesAlias(text, CLIENT_ALIASES))\n    && texts.some((text) => matchesAlias(text, CODE_ALIASES));\n}\n\nfunction looksLikeHeaderKeys(keys) {\n  return keys.some((key) => matchesAlias(key, CLIENT_ALIASES))\n    && keys.some((key) => matchesAlias(key, CODE_ALIASES));\n}\n\nfunction monthIndex(value) {\n  const text = String(value ?? \"\").trim();\n  if (!text) return null;\n  const word = text.toLowerCase().replace(/\\./g, \"\");\n  if (MONTH_INDEX[word]) return MONTH_INDEX[word];\n  const num = /^(\\d{1,2})$/.exec(text);\n  if (num) {\n    const month = Number(num[1]);\n    return month >= 1 && month <= 12 ? month : null;\n  }\n  const leading = /^([A-Za-z]+)/.exec(text);\n  if (leading && MONTH_INDEX[(leading[1] ?? \"\").toLowerCase()]) {\n    return MONTH_INDEX[(leading[1] ?? \"\").toLowerCase()];\n  }\n  const iso = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(text);\n  if (iso) {\n    const month = Number(iso[2]);\n    return month >= 1 && month <= 12 ? month : null;\n  }\n  const dmy = /^(\\d{1,2})[./\\s-](\\d{1,2})[./\\s-](\\d{4})$/.exec(text);\n  if (dmy) {\n    const month = Number(dmy[2]);\n    return month >= 1 && month <= 12 ? month : null;\n  }\n  return null;\n}\n\nfunction yearNumber(value) {\n  const found = /\\b((?:19|20)\\d{2})\\b/.exec(String(value ?? \"\").trim());\n  return found ? found[1] : null;\n}\n\nfunction formatMonYear(monthValue, yearValue) {\n  const month = monthIndex(monthValue);\n  const year = yearNumber(yearValue) ?? yearNumber(monthValue);\n  if (!month || !year) return null;\n  return `${MON[month - 1]} ${year}`;\n}\n\nfunction combineDraftingMonth(row) {\n  const monthKey = Object.keys(row).find((key) => {\n    const text = normHeader(key);\n    return text === \"month\" || text === \"drafting month\";\n  });\n  const yearKey = Object.keys(row).find((key) => {\n    const text = normHeader(key);\n    return text === \"year\" || text === \"drafting year\";\n  });\n  if (!monthKey || !yearKey) return row;\n  const label = formatMonYear(row[monthKey], row[yearKey]);\n  if (!label) return row;\n  const next = { ...row };\n  const existing = Object.keys(next).find((key) => {\n    const text = normHeader(key);\n    return text === \"drafting month apqr generation date\"\n      || text === \"apqr generation date\"\n      || text === \"apqr generation\";\n  });\n  if (existing && String(next[existing] ?? \"\").trim()) return row;\n  const targetKey = existing\n    || (normHeader(monthKey) === \"drafting month\" ? monthKey : \"Drafting Month/APQR Generation Date\");\n  next[targetKey] = label;\n  if (monthKey !== targetKey) delete next[monthKey];\n  if (yearKey !== targetKey) delete next[yearKey];\n  return next;\n}\n\nfunction cellByAlias(row, aliases) {\n  for (const [key, value] of Object.entries(row)) {\n    if (matchesAlias(key, aliases) && String(value ?? \"\").trim()) return String(value).trim();\n  }\n  return \"\";\n}\n\nfunction isEchoHeader(cells) {\n  const entries = Object.entries(cells).filter(([, value]) => String(value ?? \"\").trim());\n  if (!looksLikeHeaderValues(entries.map(([, value]) => value))) return false;\n  return entries.every(([key, value]) => normHeader(key) === normHeader(value));\n}\n\nfunction shapeScheduleRows(items) {\n  if (!Array.isArray(items) || items.length === 0) {\n    throw new Error(\"The sheet returned no rows.\");\n  }\n  const keyed = items.map((item, index) => {\n    const json = item && item.json && typeof item.json === \"object\" ? item.json : {};\n    const rawNumber = Number(json.row_number);\n    const rowNumber = Number.isInteger(rawNumber) && rawNumber > 0 ? rawNumber : index + 1;\n    const cells = {};\n    for (const [key, value] of Object.entries(json)) {\n      if (key === \"row_number\" || key === \"rowNumber\") continue;\n      cells[key] = value;\n    }\n    return { rowNumber, cells };\n  });\n  const keys = Object.keys(keyed[0].cells);\n  let headerIndex = -1;\n  const nameByKey = {};\n  if (looksLikeHeaderKeys(keys)) {\n    for (const key of keys) nameByKey[key] = key;\n    headerIndex = keyed.findIndex((row) => isEchoHeader(row.cells));\n  } else {\n    headerIndex = keyed.findIndex((row) => looksLikeHeaderValues(Object.values(row.cells)));\n    if (headerIndex < 0) {\n      throw new Error(\"The sheet header row was not found. Expected columns named Client and Product Code.\");\n    }\n    const header = keyed[headerIndex];\n    for (const [key, value] of Object.entries(header.cells)) {\n      const name = String(value ?? \"\").trim();\n      if (name) nameByKey[key] = name;\n    }\n  }\n  const headerRowNumber = headerIndex >= 0\n    ? keyed[headerIndex].rowNumber\n    : Math.max(1, keyed[0].rowNumber - 1);\n  const data = headerIndex >= 0 ? keyed.slice(headerIndex + 1) : keyed;\n  const rows = [];\n  let started = false;\n  for (const row of data) {\n    const named = {};\n    for (const [key, value] of Object.entries(row.cells)) {\n      const name = nameByKey[key];\n      if (!name || value === null || value === undefined || value === \"\") continue;\n      named[name] = typeof value === \"number\" ? String(value) : String(value).trim();\n    }\n    const combined = combineDraftingMonth(named);\n    const client = cellByAlias(combined, CLIENT_ALIASES);\n    const code = cellByAlias(combined, CODE_ALIASES);\n    if (!client && !code) {\n      if (started) break;\n      continue;\n    }\n    started = true;\n    rows.push({ row_number: row.rowNumber, ...combined });\n  }\n  return { header_rows: headerRowNumber, rows };\n}\n\nconst items = $input.all();\nconst shaped = shapeScheduleRows(items);\nif (shaped.rows.length === 0) {\n  throw new Error(\"The sheet returned no schedule rows. Preview was not called.\");\n}\nreturn [{ json: { source_ref: \"2027 Sched\", header_rows: shaped.header_rows, rows: shaped.rows } }];"
       },
       "id": "8d2a6c1e-4b1a-4e1a-9c1a-444444444444",
       "name": "Build preview payload",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [560, 280]
+      "position": [
+        560,
+        280
+      ]
     },
     {
       "parameters": {
@@ -64,8 +98,14 @@
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Accept", "value": "application/json, text/event-stream" },
-            { "name": "Content-Type", "value": "application/json" }
+            {
+              "name": "Accept",
+              "value": "application/json, text/event-stream"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
           ]
         },
         "sendBody": true,
@@ -77,7 +117,10 @@
       "name": "MCP preview",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [840, 280],
+      "position": [
+        840,
+        280
+      ],
       "notes": "Attach your own MCP OAuth credential. Do not paste a token here."
     },
     {
@@ -86,7 +129,10 @@
       "name": "Stop for human approval",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
-      "position": [1120, 280],
+      "position": [
+        1120,
+        280
+      ],
       "notes": "Copy run_id from the preview. Do not connect this node to apply."
     },
     {
@@ -95,14 +141,27 @@
       "name": "Apply after approval",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
-      "position": [0, 680]
+      "position": [
+        0,
+        680
+      ]
     },
     {
       "parameters": {
         "assignments": {
           "assignments": [
-            { "id": "preview-run", "name": "preview_run_id", "value": "PASTE_PREVIEW_RUN_ID", "type": "string" },
-            { "id": "confirm-flag", "name": "confirm", "value": true, "type": "boolean" }
+            {
+              "id": "preview-run",
+              "name": "preview_run_id",
+              "value": "PASTE_PREVIEW_RUN_ID",
+              "type": "string"
+            },
+            {
+              "id": "confirm-flag",
+              "name": "confirm",
+              "value": true,
+              "type": "boolean"
+            }
           ]
         }
       },
@@ -110,7 +169,10 @@
       "name": "Set preview run",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [280, 680]
+      "position": [
+        280,
+        680
+      ]
     },
     {
       "parameters": {
@@ -125,24 +187,44 @@
           "mode": "name",
           "value": "2027 Sched"
         },
-        "options": { "headerRow": 2 }
+        "options": {
+          "dataLocationOnSheet": {
+            "values": {
+              "rangeDefinition": "specifyRange",
+              "headerRow": 1,
+              "firstDataRow": 1
+            }
+          },
+          "outputFormatting": {
+            "values": {
+              "general": "FORMATTED_VALUE",
+              "date": "FORMATTED_STRING"
+            }
+          }
+        }
       },
       "id": "8d2a6c1e-4b1a-4e1a-9c1a-999999999999",
       "name": "Read sheet again",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
-      "position": [560, 680],
-      "notes": "Same spreadsheet as the preview. Attach your own credential."
+      "position": [
+        560,
+        680
+      ],
+      "notes": "Same spreadsheet as the preview. Attach your own credential. Every row is returned. The next node finds the header by name."
     },
     {
       "parameters": {
-        "jsCode": "const preview = $('Set preview run').first().json;\nif (!preview.preview_run_id || preview.preview_run_id === 'PASTE_PREVIEW_RUN_ID') {\n  throw new Error('Paste the preview run id before applying.');\n}\nif (preview.confirm !== true) {\n  throw new Error('Apply needs confirm set to true.');\n}\nconst items = $input.all();\nif (items.length === 0) {\n  throw new Error('The sheet returned no rows. Apply was not called.');\n}\nconst rows = items.map((item, index) => ({ row_number: index + 3, ...item.json }));\nreturn [{ json: { source_ref: '2027 Sched', header_rows: 2, preview_run_id: preview.preview_run_id, confirm: true, rows } }];"
+        "jsCode": "// Finds the header row by the names Client and Product Code, joins Month and Year into Mon YYYY, and stops at a footer row with neither.\n\nconst MON = [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"May\", \"Jun\", \"Jul\", \"Aug\", \"Sep\", \"Oct\", \"Nov\", \"Dec\"];\nconst MONTH_INDEX = {\n  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5,\n  jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9,\n  oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,\n};\n\nfunction normHeader(value) {\n  return String(value ?? \"\").toLowerCase().replace(/[^a-z0-9]+/g, \" \").trim().replace(/\\s+/g, \" \");\n}\n\nfunction matchesAlias(header, aliases) {\n  const text = normHeader(header);\n  return aliases.some((alias) => {\n    if (text === alias) return true;\n    if (text.startsWith(`${alias} `) || text.endsWith(` ${alias}`)) return true;\n    return alias.includes(\" \") && text.includes(alias);\n  });\n}\n\nconst CLIENT_ALIASES = [\"client\", \"client name\"];\nconst CODE_ALIASES = [\"product code\"];\n\nfunction looksLikeHeaderValues(values) {\n  const texts = values.map((value) => normHeader(value));\n  return texts.some((text) => matchesAlias(text, CLIENT_ALIASES))\n    && texts.some((text) => matchesAlias(text, CODE_ALIASES));\n}\n\nfunction looksLikeHeaderKeys(keys) {\n  return keys.some((key) => matchesAlias(key, CLIENT_ALIASES))\n    && keys.some((key) => matchesAlias(key, CODE_ALIASES));\n}\n\nfunction monthIndex(value) {\n  const text = String(value ?? \"\").trim();\n  if (!text) return null;\n  const word = text.toLowerCase().replace(/\\./g, \"\");\n  if (MONTH_INDEX[word]) return MONTH_INDEX[word];\n  const num = /^(\\d{1,2})$/.exec(text);\n  if (num) {\n    const month = Number(num[1]);\n    return month >= 1 && month <= 12 ? month : null;\n  }\n  const leading = /^([A-Za-z]+)/.exec(text);\n  if (leading && MONTH_INDEX[(leading[1] ?? \"\").toLowerCase()]) {\n    return MONTH_INDEX[(leading[1] ?? \"\").toLowerCase()];\n  }\n  const iso = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(text);\n  if (iso) {\n    const month = Number(iso[2]);\n    return month >= 1 && month <= 12 ? month : null;\n  }\n  const dmy = /^(\\d{1,2})[./\\s-](\\d{1,2})[./\\s-](\\d{4})$/.exec(text);\n  if (dmy) {\n    const month = Number(dmy[2]);\n    return month >= 1 && month <= 12 ? month : null;\n  }\n  return null;\n}\n\nfunction yearNumber(value) {\n  const found = /\\b((?:19|20)\\d{2})\\b/.exec(String(value ?? \"\").trim());\n  return found ? found[1] : null;\n}\n\nfunction formatMonYear(monthValue, yearValue) {\n  const month = monthIndex(monthValue);\n  const year = yearNumber(yearValue) ?? yearNumber(monthValue);\n  if (!month || !year) return null;\n  return `${MON[month - 1]} ${year}`;\n}\n\nfunction combineDraftingMonth(row) {\n  const monthKey = Object.keys(row).find((key) => {\n    const text = normHeader(key);\n    return text === \"month\" || text === \"drafting month\";\n  });\n  const yearKey = Object.keys(row).find((key) => {\n    const text = normHeader(key);\n    return text === \"year\" || text === \"drafting year\";\n  });\n  if (!monthKey || !yearKey) return row;\n  const label = formatMonYear(row[monthKey], row[yearKey]);\n  if (!label) return row;\n  const next = { ...row };\n  const existing = Object.keys(next).find((key) => {\n    const text = normHeader(key);\n    return text === \"drafting month apqr generation date\"\n      || text === \"apqr generation date\"\n      || text === \"apqr generation\";\n  });\n  if (existing && String(next[existing] ?? \"\").trim()) return row;\n  const targetKey = existing\n    || (normHeader(monthKey) === \"drafting month\" ? monthKey : \"Drafting Month/APQR Generation Date\");\n  next[targetKey] = label;\n  if (monthKey !== targetKey) delete next[monthKey];\n  if (yearKey !== targetKey) delete next[yearKey];\n  return next;\n}\n\nfunction cellByAlias(row, aliases) {\n  for (const [key, value] of Object.entries(row)) {\n    if (matchesAlias(key, aliases) && String(value ?? \"\").trim()) return String(value).trim();\n  }\n  return \"\";\n}\n\nfunction isEchoHeader(cells) {\n  const entries = Object.entries(cells).filter(([, value]) => String(value ?? \"\").trim());\n  if (!looksLikeHeaderValues(entries.map(([, value]) => value))) return false;\n  return entries.every(([key, value]) => normHeader(key) === normHeader(value));\n}\n\nfunction shapeScheduleRows(items) {\n  if (!Array.isArray(items) || items.length === 0) {\n    throw new Error(\"The sheet returned no rows.\");\n  }\n  const keyed = items.map((item, index) => {\n    const json = item && item.json && typeof item.json === \"object\" ? item.json : {};\n    const rawNumber = Number(json.row_number);\n    const rowNumber = Number.isInteger(rawNumber) && rawNumber > 0 ? rawNumber : index + 1;\n    const cells = {};\n    for (const [key, value] of Object.entries(json)) {\n      if (key === \"row_number\" || key === \"rowNumber\") continue;\n      cells[key] = value;\n    }\n    return { rowNumber, cells };\n  });\n  const keys = Object.keys(keyed[0].cells);\n  let headerIndex = -1;\n  const nameByKey = {};\n  if (looksLikeHeaderKeys(keys)) {\n    for (const key of keys) nameByKey[key] = key;\n    headerIndex = keyed.findIndex((row) => isEchoHeader(row.cells));\n  } else {\n    headerIndex = keyed.findIndex((row) => looksLikeHeaderValues(Object.values(row.cells)));\n    if (headerIndex < 0) {\n      throw new Error(\"The sheet header row was not found. Expected columns named Client and Product Code.\");\n    }\n    const header = keyed[headerIndex];\n    for (const [key, value] of Object.entries(header.cells)) {\n      const name = String(value ?? \"\").trim();\n      if (name) nameByKey[key] = name;\n    }\n  }\n  const headerRowNumber = headerIndex >= 0\n    ? keyed[headerIndex].rowNumber\n    : Math.max(1, keyed[0].rowNumber - 1);\n  const data = headerIndex >= 0 ? keyed.slice(headerIndex + 1) : keyed;\n  const rows = [];\n  let started = false;\n  for (const row of data) {\n    const named = {};\n    for (const [key, value] of Object.entries(row.cells)) {\n      const name = nameByKey[key];\n      if (!name || value === null || value === undefined || value === \"\") continue;\n      named[name] = typeof value === \"number\" ? String(value) : String(value).trim();\n    }\n    const combined = combineDraftingMonth(named);\n    const client = cellByAlias(combined, CLIENT_ALIASES);\n    const code = cellByAlias(combined, CODE_ALIASES);\n    if (!client && !code) {\n      if (started) break;\n      continue;\n    }\n    started = true;\n    rows.push({ row_number: row.rowNumber, ...combined });\n  }\n  return { header_rows: headerRowNumber, rows };\n}\n\nconst preview = $(\"Set preview run\").first().json;\nif (!preview.preview_run_id || preview.preview_run_id === \"PASTE_PREVIEW_RUN_ID\") {\n  throw new Error(\"Paste the preview run id before applying.\");\n}\nif (preview.confirm !== true) {\n  throw new Error(\"Apply needs confirm set to true.\");\n}\nconst items = $input.all();\nconst shaped = shapeScheduleRows(items);\nif (shaped.rows.length === 0) {\n  throw new Error(\"The sheet returned no schedule rows. Apply was not called.\");\n}\nreturn [{ json: { source_ref: \"2027 Sched\", header_rows: shaped.header_rows, preview_run_id: preview.preview_run_id, confirm: true, rows: shaped.rows } }];"
       },
       "id": "8d2a6c1e-4b1a-4e1a-9c1a-aaaaaaaaaaaa",
       "name": "Build apply payload",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [840, 680]
+      "position": [
+        840,
+        680
+      ]
     },
     {
       "parameters": {
@@ -153,8 +235,14 @@
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            { "name": "Accept", "value": "application/json, text/event-stream" },
-            { "name": "Content-Type", "value": "application/json" }
+            {
+              "name": "Accept",
+              "value": "application/json, text/event-stream"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
           ]
         },
         "sendBody": true,
@@ -166,23 +254,120 @@
       "name": "MCP apply",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1120, 680],
+      "position": [
+        1120,
+        680
+      ],
       "notes": "Attach your own MCP OAuth credential. Do not paste a token here."
     }
   ],
   "connections": {
-    "Preview manually": { "main": [[{ "node": "Read 2027 Sched", "type": "main", "index": 0 }]] },
-    "Weekly preview": { "main": [[{ "node": "Read 2027 Sched", "type": "main", "index": 0 }]] },
-    "Read 2027 Sched": { "main": [[{ "node": "Build preview payload", "type": "main", "index": 0 }]] },
-    "Build preview payload": { "main": [[{ "node": "MCP preview", "type": "main", "index": 0 }]] },
-    "MCP preview": { "main": [[{ "node": "Stop for human approval", "type": "main", "index": 0 }]] },
-    "Apply after approval": { "main": [[{ "node": "Set preview run", "type": "main", "index": 0 }]] },
-    "Set preview run": { "main": [[{ "node": "Read sheet again", "type": "main", "index": 0 }]] },
-    "Read sheet again": { "main": [[{ "node": "Build apply payload", "type": "main", "index": 0 }]] },
-    "Build apply payload": { "main": [[{ "node": "MCP apply", "type": "main", "index": 0 }]] }
+    "Preview manually": {
+      "main": [
+        [
+          {
+            "node": "Read 2027 Sched",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly preview": {
+      "main": [
+        [
+          {
+            "node": "Read 2027 Sched",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read 2027 Sched": {
+      "main": [
+        [
+          {
+            "node": "Build preview payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build preview payload": {
+      "main": [
+        [
+          {
+            "node": "MCP preview",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP preview": {
+      "main": [
+        [
+          {
+            "node": "Stop for human approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply after approval": {
+      "main": [
+        [
+          {
+            "node": "Set preview run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set preview run": {
+      "main": [
+        [
+          {
+            "node": "Read sheet again",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read sheet again": {
+      "main": [
+        [
+          {
+            "node": "Build apply payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build apply payload": {
+      "main": [
+        [
+          {
+            "node": "MCP apply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
   "pinData": {},
-  "settings": { "executionOrder": "v1" },
+  "settings": {
+    "executionOrder": "v1"
+  },
   "staticData": null,
-  "meta": { "templateCredsSetupCompleted": false }
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
 }

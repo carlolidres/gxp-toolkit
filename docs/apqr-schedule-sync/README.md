@@ -6,9 +6,9 @@ This folder has no credentials, spreadsheet id, or API key. Attach your own Goog
 
 ## Import
 
-Import `n8n-apqr-schedule-sync.json`. Set the spreadsheet id on both Google Sheets nodes. The sheet name is `2027 Sched`. The header row is row 2.
+Import `n8n-apqr-schedule-sync.json`. Set the spreadsheet id on both Google Sheets nodes. The sheet name is `2027 Sched`. Both nodes return every row. The code nodes find the header by the names Client and Product Code, not by a fixed row number. Separate Month and Year columns are joined into `Mon YYYY` on Drafting Month/APQR Generation Date. Reading stops at the first footer or notes row that has no client and no product code. Rows under that are left out.
 
-The schedule trigger is disabled. The weekly path only previews. It does not connect to apply.
+The schedule trigger is disabled. The weekly path only previews. It does not connect to apply. Apply stays on the manual branch and needs the preview run id plus confirm.
 
 ## Approval
 
@@ -24,7 +24,9 @@ A row that fails is logged. The other rows still apply. Nothing is deleted.
 
 The tool reads the header names you post. The default names it recognizes are Client, Product Name, Product Code, Review Coverage, No. of Months Reviewed, Stability Pull-out Date, Drafting Month or APQR Generation Date, Deadline or Commitment Date, and Data Submission to Validation. Pass `columns` when a header is named differently.
 
-Review Coverage is one cell, `dd mm yyyy to dd mm yyyy` (day first). A month name is also accepted. Several product codes in one cell split on a comma, semicolon, slash, pipe, newline, or the word `and`. A space does not split a cell. An unclear cell is flagged.
+Review Coverage is one cell, `dd mm yyyy to dd mm yyyy` (day first). A month name is also accepted. Several product codes in one cell split on a comma, semicolon, slash, pipe, newline, or the word `and`. A space does not split a cell. An unclear cell is flagged. If one existing schedule row for that client and that same coverage has a product code that splits to the same set, that one row is updated and the split codes are not inserted.
+
+A drafting month with no day, such as `Feb 2027`, is stored as the last day of that month. `Feb 2028` is 29 February. The preview still warns `generation_day_assumed`.
 
 `scheduler_remarks` already exists. Data Submission to Validation is added to that list. It is not dropped.
 

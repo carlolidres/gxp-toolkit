@@ -7,6 +7,9 @@ import { z } from "zod";
 // 3. Each accepted code is uppercased and becomes its own schedule key:
 //    client id + product code + coverage start + coverage end
 //    (the database unique key). One product name on several rows is not ambiguous.
+// 4. Exception: if one existing row for the same client and the same coverage
+//    has a product code that splits to the same set, that one row is updated.
+//    The split codes are not inserted. Any other cell keeps rule 3.
 
 export const SYNC_ADJUSTMENT_REASON = "Synced from APR Sheet as written";
 export const DATA_SUBMISSION_PREFIX = "Data Submission to Validation: ";
@@ -57,6 +60,7 @@ const FLAG_DETAIL: Record<string, string> = {
   duplicate_sheet_row: "Another sheet row has this client, code, and coverage. Neither row was written.",
   ambiguous_coverage: "This coverage does not map to one schedule row. Nothing was written.",
   coverage_key_conflict: "The shortened coverage matches a different existing row. Nothing was written.",
+  ambiguous_combined_code: "More than one schedule row has this client, coverage, and product-code set. Nothing was written.",
   completed_record: "The schedule row is completed. It was not changed.",
   completed_coverage_change: "The full-year row is completed. Coverage was not shortened.",
   inactive_entry: "The schedule row is inactive. It was not changed.",
@@ -278,6 +282,7 @@ interface ParsedRow {
   commitment: string;
   dataSubmission: string | null;
   warnings: SyncWarning[];
+  codes: string[];
 }
 
 interface SheetRow {
@@ -466,8 +471,9 @@ export async function planApqrSync(input: PreviewInput, context: SyncContext): P
   const actions: SyncAction[] = [...earlyFlags, ...duplicateFlags];
   const matchedIds = new Set<string>();
   const assignments: Array<{ row: ParsedRow; entry: SyncEntry | null; mode: "insert" | "exact" | "shorten" }> = [];
+  const rowsForMatch = collapseCombined(uniqueParsed, context.entries, matchedIds, actions, diffs);
 
-  for (const row of uniqueParsed) {
+  for (const row of rowsForMatch) {
     const exact = context.entries.find((entry) => sameKey(entry, row));
     const fullYear = context.entries.filter((entry) =>
       entry.client_id === row.clientId
@@ -747,7 +753,7 @@ async function buildParsed(
   const generation = parseGeneration(generationRaw);
   if (generationRaw && !generation) return fail("ambiguous_date");
   if (generation?.assumedDay) {
-    warnings.push(warn(rowRef, "generation_day_assumed", "Drafting month has no day. The first day of that month is stored."));
+    warnings.push(warn(rowRef, "generation_day_assumed", "Drafting month has no day. The last day of that month is stored."));
   }
   const commitmentRaw = read("commitment");
   if (!commitmentRaw) return fail("missing_commitment");
@@ -780,6 +786,7 @@ async function buildParsed(
       commitment,
       dataSubmission,
       warnings,
+      codes: productCodes,
     })),
   };
 }
@@ -928,6 +935,52 @@ function scheduleKey(clientId: string, productCode: string, start: string, end: 
   return `${clientId}|${productCode}|${start}|${end}`;
 }
 
+function collapseCombined(
+  rows: ParsedRow[],
+  entries: SyncEntry[],
+  matchedIds: Set<string>,
+  actions: SyncAction[],
+  diffs: SyncDiff[],
+): ParsedRow[] {
+  const collapsed: ParsedRow[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (seen.has(row.rowRef)) continue;
+    seen.add(row.rowRef);
+    const group = rows.filter((item) => item.rowRef === row.rowRef);
+    const sample = group[0];
+    if (!sample || sample.codes.length < 2 || group.length !== sample.codes.length) {
+      collapsed.push(...group);
+      continue;
+    }
+    const matches = entries.filter((entry) => combinedCodeMatch(entry, sample));
+    if (matches.length === 1 && matches[0]) {
+      collapsed.push({ ...sample, productCode: matches[0].product_code.toUpperCase() });
+      continue;
+    }
+    if (matches.length > 1) {
+      const key = scheduleKey(sample.clientId, [...sample.codes].sort().join("/"), sample.start, sample.end);
+      actions.push(flagFor(sample.rowRef, key, "ambiguous_combined_code", sample.payloadHash));
+      diffs.push(flagDiff(sample.rowRef, key, "ambiguous_combined_code", sample.warnings));
+      for (const entry of matches) matchedIds.add(entry.id);
+      continue;
+    }
+    collapsed.push(...group);
+  }
+  return collapsed;
+}
+
+function combinedCodeMatch(entry: SyncEntry, row: ParsedRow): boolean {
+  if (row.codes.length < 2) return false;
+  if (entry.client_id !== row.clientId) return false;
+  if (entry.review_coverage_start !== row.start || entry.review_coverage_end !== row.end) return false;
+  const split = splitProductCodes(entry.product_code);
+  if ("ambiguous" in split || split.codes.length !== row.codes.length) return false;
+  const stored = [...split.codes].sort();
+  const sheet = [...row.codes].sort();
+  return stored.every((code, index) => code === sheet[index]);
+}
+
 function sameKey(entry: SyncEntry, row: ParsedRow): boolean {
   return entry.client_id === row.clientId
     && entry.product_code.toUpperCase() === row.productCode
@@ -1027,11 +1080,17 @@ function parseMonth(value: string): string | null {
   const named = /^([A-Za-z]+)\s+(\d{4})$/.exec(text);
   if (named) {
     const month = MONTHS[(named[1] ?? "").toLowerCase()];
-    return month ? isoDate(Number(named[2]), month, 1) : null;
+    return month ? lastDayOfMonth(Number(named[2]), month) : null;
   }
   const numeric = /^(\d{1,2})\s+(\d{4})$/.exec(text);
   if (!numeric) return null;
-  return isoDate(Number(numeric[2]), Number(numeric[1]), 1);
+  return lastDayOfMonth(Number(numeric[2]), Number(numeric[1]));
+}
+
+function lastDayOfMonth(year: number, month: number): string | null {
+  if (month < 1 || month > 12) return null;
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return isoDate(year, month, last);
 }
 
 function parseDay(value: string): string | null {
