@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
-import { ALLOWED_TABLES, assertAllowedTable, assertAuditAppend, assertAuthTokenRequest, assertRestRead, assertRestWrite } from "../src/access.ts";
+import { ALLOWED_TABLES, assertAllowedTable, assertAuditAppend, assertAuthTokenRequest, assertRestRead, assertRestWrite, assertSyncApply } from "../src/access.ts";
 import { edocAuditBody } from "../src/audit.ts";
 import { assertWriteBody } from "../src/fields.ts";
 import { createReadDb, restGet, signInWithPassword } from "../src/supabase.ts";
@@ -22,7 +22,7 @@ describe("database access", () => {
       assert.doesNotMatch(source, /service_role|SERVICE_ROLE|@supabase\/supabase-js/i);
       assert.doesNotMatch(source, /method:\s*"(PUT|DELETE)"/);
       assert.doesNotMatch(source, /["']DELETE["']/);
-      if (name !== "supabase.ts" && name !== "tools.ts") {
+      if (name !== "supabase.ts" && name !== "tools.ts" && name !== "apqrSyncIo.ts") {
         assert.doesNotMatch(source, /\.(insert|update)\s*\(/);
       }
       if (name === "fields.ts") {
@@ -37,7 +37,10 @@ describe("database access", () => {
         assert.doesNotMatch(source, /method:\s*"PATCH"/);
       }
     }
-    assert.deepEqual([...new Set(rpcs)], ["/rest/v1/rpc/edoc_create_audit_event"]);
+    assert.deepEqual([...new Set(rpcs)].sort(), [
+      "/rest/v1/rpc/apqr_apply_schedule_sync",
+      "/rest/v1/rpc/edoc_create_audit_event",
+    ]);
     const supabase = await readFile(new URL("supabase.ts", ROOT), "utf8");
     assert.equal(supabase.match(/method:\s*"POST"/g)?.length, 3);
     assert.equal(supabase.match(/method:\s*"PATCH"/g)?.length, 1);
@@ -67,6 +70,12 @@ describe("database access", () => {
     assert.throws(() => assertAuditAppend("PATCH", "/rest/v1/audit_events"));
     assert.throws(() => assertAuditAppend("DELETE", "/rest/v1/rpc/edoc_create_audit_event"));
     assert.throws(() => assertAuditAppend("POST", "/rest/v1/rpc/edoc_advance_route"));
+    assert.throws(() => assertSyncApply("POST", "/rest/v1/rpc/apqr_next_id"));
+    assert.throws(() => assertRestWrite("POST", "/rest/v1/apqr_scheduler_entries"));
+    assert.throws(() => assertRestWrite("PATCH", "/rest/v1/apqr_records"));
+    assert.throws(() => assertRestWrite("POST", "/rest/v1/apqr_clients"));
+    assert.throws(() => assertRestWrite("DELETE", "/rest/v1/apqr_sync_runs"));
+    assertSyncApply("POST", "/rest/v1/rpc/apqr_apply_schedule_sync");
     assert.throws(() => edocAuditBody({
       organizationId: "44444444-4444-4444-8444-444444444444",
       eventType: "approve_completed",

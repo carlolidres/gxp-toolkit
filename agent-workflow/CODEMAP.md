@@ -1,6 +1,6 @@
 # Code Map
 
-Last Updated: `2026-12-08`
+Last Updated: `2026-12-12`
 
 ## Purpose
 
@@ -68,7 +68,7 @@ Do not duplicate database schema details here. Database work belongs in `DATA_MA
 | `src/services/supabaseUserManagementService.ts` | Supabase-backed user-management behavior |
 | `src/services/documentService.ts` | Document operation facade |
 | `src/services/exportService.ts` | Export operations |
-| `mcp-server/` | Read-only remote MCP (Cloudflare Worker). Callers sign in as themselves; reads use that user's Supabase JWT and existing RLS. No app schema or policy changes. |
+| `mcp-server/` | Remote MCP (Cloudflare Worker). Callers sign in as themselves; reads and limited edits use that user's Supabase JWT and the anon key. APQR 2027 schedule sync is `preview_apqr_schedule_sync`, `apply_apqr_schedule_sync`, and `list_apqr_sync_flags`. |
 
 ## State, Hooks, Utilities, and Types
 

@@ -2,7 +2,7 @@
 
 Remote MCP server for the GxP Toolkit production database. ChatGPT, n8n, and Grok Bot sign in as a real app user. Every read and write uses that user's Supabase JWT and the anon key, so the existing row-level security decides what that user can see or change.
 
-This folder does not change the React app, Supabase schema, RLS policies, roles, approvals, or e-signatures. It appends a new audit row for each saved edit and does not edit or delete existing audit rows. It does not use a service-role key.
+The React app is unchanged. Schedule sync adds a migration file the owner applies; this worker does not apply it. Existing RLS policies are not weakened. The worker appends a new audit row for each saved edit and does not edit or delete existing audit rows. It does not use a service-role key.
 
 ## Why Cloudflare Workers
 
@@ -20,7 +20,7 @@ Tool-call logs are Workers Logs in the Cloudflare dashboard (Observability on th
 
 ## Tools
 
-Read results are capped (default 20, max 50, offset max 200). Search max 20 per kind. Long text is shortened to 400 characters. Write tools change one row and return that same non-sensitive metadata. Unknown columns are rejected. There is no delete tool.
+Read results are capped (default 20, max 50, offset max 200). Search max 20 per kind. Long text is shortened to 400 characters. Ordinary write tools change one row and return that same non-sensitive metadata. The APQR schedule sync posts up to 1,000 sheet rows and applies them in one database call. Unknown columns are rejected. There is no delete tool.
 
 | Tool | Access | Notes |
 |---|---|---|
@@ -32,6 +32,9 @@ Read results are capped (default 20, max 50, offset max 200). Search max 20 per 
 | `create_document` | Insert `edoc_documents` | Draft metadata only. See editable fields below |
 | `update_document` | Update `edoc_documents` | Ordinary metadata on one id |
 | `update_validation` | Update `routing_documents` | Ordinary text on one routing tracker. No insert |
+| `preview_apqr_schedule_sync` | Read schedule rows; insert one `apqr_sync_runs` row | Dry run for the 2027 cycle. Writes no schedule row |
+| `apply_apqr_schedule_sync` | `apqr_apply_schedule_sync` | Requires the preview run id, the same rows, and `confirm: true` |
+| `list_apqr_sync_flags` | Read `apqr_sync_flags` | Open review flags. Read-only |
 
 ### Editable fields
 
@@ -59,10 +62,24 @@ The existing eDoc update policy still applies. A change is saved only when the c
 | `updated_by` | Server sets it from the signed-in email. Callers cannot pass it |
 | Files, hashes, object keys, certificates, signature images | Out of scope, same as the read tools |
 | Existing audit rows | Cannot be edited or deleted. A successful create or update appends one new row. See Audit below |
-| APQR schedule rows | `product_status` and `commitment_schedule_status` are schedule state, and the other columns are not clearly separate from it |
+| APQR report status, client sign-off, product status, commitment status | The schedule sync does not write those fields. A completed row is flagged instead |
 | `profiles` | Role and active flag are permissions |
 
 Delete is not implemented. Approve, sign, reject, return, close, cancel, and archive are not tools, and those words are rejected if sent as fields.
+
+## APQR 2027 schedule sync
+
+The sheet is the source of truth for schedule fields only. n8n reads the `2027 Sched` tab and posts the rows as JSON. Column names come from the posted headers or from `columns`. Product names are not hardcoded.
+
+Coverage end dates from 31 Oct 2026 through 31 Oct 2027 are in the cycle. A shorter coverage for the same client and product code updates the one full-year row it sits inside. It does not insert a second row. A completed row (`Client Approved` on the schedule or the report, or `date_client_signed`) is flagged and left unchanged. Rows in the app that are not on the sheet are flagged and are not deleted. Unknown client names are flagged. Clients are not created.
+
+Product codes split only on a comma, semicolon, slash, pipe, newline, or the word `and`. A space is not a separator. An empty token, a spaced token, or a duplicate token flags the whole cell.
+
+Deadline, pull-out, and generation dates are stored as written. The adjustment reason `Synced from APR Sheet as written` keeps the scheduler from recalculating them. A deadline that is not coverage end plus 90 days is a warning (SOP 10.1.280) and is not changed. `Data Submission to Validation` is merged into the existing `scheduler_remarks` JSON list. That column already exists.
+
+`preview_apqr_schedule_sync` needs the limited-edits grant because it writes the run log. `apply_apqr_schedule_sync` calls one database function so the apply stays on the Workers free plan. Apply the migration before using the tools. Do not deploy the worker or apply the migration from this change.
+
+The importable n8n workflow is `docs/apqr-schedule-sync/`.
 
 ## Audit
 
@@ -73,6 +90,7 @@ A successful change appends one audit row for the signed-in user. The field chan
 | `create_document` | `edoc_create_audit_event` appends `edoc_audit_events` with event `document_created`. The function sets the actor from the caller's login. Direct insert into that table is blocked by row-level security |
 | `update_document` | Same function, event `document_updated`, with the previous and new ordinary fields |
 | `update_validation` | Insert into `audit_events` with action `Updated document`, the signed-in email, the routing tracker, and the field differences. Authenticated users can insert that table and cannot update or delete it |
+| `apply_apqr_schedule_sync` | `apqr_apply_schedule_sync` calls `apqr_record_sync_audit`. Both are `SECURITY INVOKER`. The audit actor is the profile for `auth.uid()`, with the previous and new values. A failed row rolls back only that row, including its audit insert |
 
 `document_created` is the event the app already writes when a document is created. The app has no separate event for a metadata-only edit, so an ordinary update uses `document_updated`. Validation updates use the same action name as the app, `Updated document`.
 

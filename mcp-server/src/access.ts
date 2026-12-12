@@ -7,7 +7,11 @@ export const ALLOWED_TABLES = [
   "edoc_documents",
   "edoc_organization_members",
   "routing_documents",
+  "apqr_clients",
   "apqr_scheduler_entries",
+  "apqr_records",
+  "apqr_sync_runs",
+  "apqr_sync_flags",
 ] as const;
 
 export type AllowedTable = (typeof ALLOWED_TABLES)[number];
@@ -52,6 +56,7 @@ export function assertRestWrite(method: string, path: string): void {
   if (table === "audit_events" || table === "edoc_audit_events" || table === "apqr_audit_events") {
     throw new Error("Audit records cannot be changed.");
   }
+  if (table === "apqr_sync_runs") return;
   if (table !== "edoc_documents" && table !== "routing_documents") {
     throw new Error("That table cannot be changed.");
   }
@@ -66,5 +71,12 @@ export function assertAuditAppend(method: string, path: string): void {
   if (method !== "POST") throw new Error("Audit records can only be added.");
   if (path !== "/rest/v1/rpc/edoc_create_audit_event" && path !== "/rest/v1/audit_events") {
     throw new Error("That audit record cannot be added.");
+  }
+}
+
+// The schedule sync apply call. It is not a general SQL function opener.
+export function assertSyncApply(method: string, path: string): void {
+  if (method !== "POST" || path !== "/rest/v1/rpc/apqr_apply_schedule_sync") {
+    throw new Error("That sync call is not available.");
   }
 }

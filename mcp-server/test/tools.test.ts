@@ -24,12 +24,15 @@ describe("tools", () => {
       "create_document",
       "update_document",
       "update_validation",
+      "preview_apqr_schedule_sync",
+      "apply_apqr_schedule_sync",
+      "list_apqr_sync_flags",
     ]);
     for (const tool of TOOLS) {
       assert.equal(tool.annotations.destructiveHint, false);
       assert.equal(tool.annotations.readOnlyHint, !tool.writes);
     }
-    assert.equal(TOOLS.filter((tool) => tool.writes).length, 3);
+    assert.equal(TOOLS.filter((tool) => tool.writes).length, 5);
   });
 
   test("whoami reads the signed-in profile by auth user id", async () => {
@@ -452,6 +455,9 @@ function fake(
       },
       async currentUser() {
         return { id: USER, email: "ada@example.com" };
+      },
+      async applyApqrScheduleSync() {
+        throw new Error("Unexpected sync.");
       },
     },
   };

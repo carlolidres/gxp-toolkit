@@ -1,4 +1,5 @@
-import { assertAllowedTable, assertAuditAppend, assertAuthTokenRequest, assertAuthUserRead, assertRestRead, assertRestWrite, type AllowedTable } from "./access";
+import { assertAllowedTable, assertAuditAppend, assertAuthTokenRequest, assertAuthUserRead, assertRestRead, assertRestWrite, assertSyncApply, type AllowedTable } from "./access";
+import { apqrApplyBody, type SyncAction } from "./apqrSync";
 import { edocAuditBody, validationAuditBody } from "./audit";
 import { assertUpdateTarget, assertWriteBody } from "./fields";
 
@@ -32,9 +33,17 @@ export interface SelectSpec {
 }
 
 export interface MutateSpec {
-  table: "edoc_documents" | "routing_documents";
+  table: "edoc_documents" | "routing_documents" | "apqr_sync_runs";
   select: string;
   body: Record<string, unknown>;
+}
+
+export interface ApqrApplySpec {
+  runId: string;
+  payloadHash: string;
+  planHash: string;
+  unchanged: number;
+  actions: SyncAction[];
 }
 
 export interface UpdateSpec extends MutateSpec {
@@ -67,6 +76,7 @@ export interface UserDb extends ReadDb {
   update(spec: UpdateSpec): Promise<Record<string, unknown>[]>;
   appendEdocAudit(spec: EdocAuditSpec): Promise<void>;
   appendValidationAudit(spec: ValidationAuditSpec): Promise<void>;
+  applyApqrScheduleSync(spec: ApqrApplySpec): Promise<Record<string, unknown>>;
 }
 
 export class SignInError extends Error {
@@ -188,10 +198,19 @@ export function createReadDb(config: SupabaseConfig, accessToken: string): UserD
       return fetchAuthUser(config, accessToken);
     },
     appendEdocAudit(spec) {
-      return restAppend(config, accessToken, "/rest/v1/rpc/edoc_create_audit_event", edocAuditBody(spec), true);
+      return restAppend(config, accessToken, "/rest/v1/rpc/edoc_create_audit_event", edocAuditBody(spec), true).then(() => undefined);
     },
     appendValidationAudit(spec) {
-      return restAppend(config, accessToken, "/rest/v1/audit_events", validationAuditBody(spec), false);
+      return restAppend(config, accessToken, "/rest/v1/audit_events", validationAuditBody(spec), false).then(() => undefined);
+    },
+    applyApqrScheduleSync(spec) {
+      return restAppend(
+        config,
+        accessToken,
+        "/rest/v1/rpc/apqr_apply_schedule_sync",
+        apqrApplyBody(spec),
+        "json",
+      ).then((body) => body as Record<string, unknown>);
     },
   };
 }
@@ -280,9 +299,10 @@ async function restAppend(
   accessToken: string,
   path: string,
   body: Record<string, unknown>,
-  scalar: boolean,
-): Promise<void> {
-  assertAuditAppend("POST", path);
+  shape: boolean | "json",
+): Promise<unknown> {
+  if (path === "/rest/v1/rpc/apqr_apply_schedule_sync") assertSyncApply("POST", path);
+  else assertAuditAppend("POST", path);
   const url = new URL(path, supabaseOrigin(config));
   const headers = authHeaders(config, accessToken);
   headers.set("Content-Type", "application/json");
@@ -291,16 +311,21 @@ async function restAppend(
     method: "POST",
     headers,
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(shape === "json" ? 20000 : 8000),
   });
   if (response.status === 401) throw new SignInError("GxP Toolkit session expired. Reconnect the connector.");
-  if (!response.ok) throw new Error(await readError(response, "The audit record was not written."));
+  if (!response.ok) throw new Error(await readError(response, shape === "json" ? "The sync was not saved." : "The audit record was not written."));
   const payload = await response.json() as unknown;
-  if (scalar) {
+  if (shape === "json") {
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("The sync was not saved.");
+    return payload;
+  }
+  if (shape) {
     if (typeof payload !== "string" || !payload) throw new Error("The audit record was not written.");
-    return;
+    return payload;
   }
   if (!Array.isArray(payload) || payload.length !== 1) throw new Error("The audit record was not written.");
+  return payload;
 }
 
 function isUuid(value: string | undefined): value is string {
