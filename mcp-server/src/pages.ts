@@ -24,7 +24,7 @@ export function loginPage(notice = ""): string {
   return document("Sign in", `
     <h1>GxP Toolkit</h1>
     ${alert}
-    <p>Sign in with your own account. This connector can only read data your account is already allowed to see.</p>
+    <p>Sign in with your own account. Reads and limited edits use the permissions this account already has.</p>
     <form method="post">
       <label>Email <input name="email" type="email" autocomplete="username" required maxlength="200"></label>
       <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="200"></label>
@@ -40,14 +40,14 @@ export function consentPage(details: ConsentDescription, handle: string): string
   const loopback = details.redirectIsLoopback
     ? "<p><strong>This sends access to an app on your computer.</strong> Continue only if you just started signing in from it.</p>"
     : "";
-  return document("Allow read access", `
-    <h1>Allow ${escapeHtml(details.clientName)} to read GxP Toolkit?</h1>
+  return document("Allow limited access", `
+    <h1>Allow ${escapeHtml(details.clientName)} limited access to GxP Toolkit?</h1>
     <p>${origin} Access will be sent to <strong>${escapeHtml(details.redirectHost)}</strong>.</p>
     ${loopback}
-    <p>The app can list and search eDoc documents, validation routing records, and APQR schedule rows. It cannot create, edit, or delete anything. It does not receive signatures, files, billing, or payment data.</p>
+    <p>The app can list and search eDoc documents, validation routing records, and APQR schedule rows. It can add draft eDoc metadata and update ordinary fields on documents and validation records this account can already change. Each saved change adds a new audit record for that user. It cannot delete, approve, sign, reject, close, or change routing or permissions. It cannot edit or delete an existing audit record. It does not receive signatures, files, billing, or payment data.</p>
     <form method="post">
       <input type="hidden" name="handle" value="${escapeHtml(handle)}">
-      <button name="decision" value="approve" type="submit">Allow read access</button>
+      <button name="decision" value="approve" type="submit">Allow read and limited edits</button>
       <button name="decision" value="deny" type="submit">Deny</button>
     </form>
   `);
@@ -56,7 +56,7 @@ export function consentPage(details: ConsentDescription, handle: string): string
 export function homePage(): string {
   return document("GxP Toolkit MCP", `
     <h1>GxP Toolkit MCP</h1>
-    <p>Read-only connector for the production database. Clients connect to <code>/mcp</code> and sign in as a GxP Toolkit user.</p>
+    <p>Connector for the production database. Clients connect to <code>/mcp</code> and sign in as a GxP Toolkit user. Ordinary fields can be added or updated. Records cannot be deleted.</p>
   `);
 }
 

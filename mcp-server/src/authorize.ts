@@ -44,7 +44,7 @@ async function startConsent(request: Request, env: Env, form: FormData): Promise
   const sealed = await sealJson(env.TOKEN_ENCRYPTION_KEY, grantPropsFrom(session, {
     full_name: String(profile?.display_name ?? ""),
     role: String(profile?.role ?? ""),
-  }));
+  }, true));
   await env.OAUTH_KV.put(loginKey(consent.handle), sealed, { expirationTtl: 600 });
   return htmlResponse(200, consentPage(details, consent.handle), consent.headers);
 }
