@@ -279,6 +279,7 @@ interface ParsedRow {
   end: string;
   pullOut: string | null;
   generation: string | null;
+  generationDayAssumed: boolean;
   commitment: string;
   dataSubmission: string | null;
   warnings: SyncWarning[];
@@ -540,6 +541,7 @@ export async function planApqrSync(input: PreviewInput, context: SyncContext): P
   let inserts = 0;
   let updates = 0;
   let unchanged = 0;
+  const generationWarned = new Set<string>();
   for (const assignment of accepted) {
     const desired = desiredFrom(assignment.row, assignment.entry);
     const hash = await sha256(canonicalJson(desired));
@@ -553,8 +555,9 @@ export async function planApqrSync(input: PreviewInput, context: SyncContext): P
     }
     if (!assignment.entry) {
       inserts += 1;
+      const rowWarnings = warningsForInsert(assignment.row, generationWarned, warnings);
       actions.push(insertAction(assignment.row, desired, hash));
-      diffs.push({ row_ref: assignment.row.rowRef, outcome: "insert", entry_key: key, changes: changed, warnings: assignment.row.warnings });
+      diffs.push({ row_ref: assignment.row.rowRef, outcome: "insert", entry_key: key, changes: changed, warnings: rowWarnings });
       continue;
     }
     updates += 1;
@@ -752,9 +755,6 @@ async function buildParsed(
   const generationRaw = read("apqr_generation");
   const generation = parseGeneration(generationRaw);
   if (generationRaw && !generation) return fail("ambiguous_date");
-  if (generation?.assumedDay) {
-    warnings.push(warn(rowRef, "generation_day_assumed", "Drafting month has no day. The last day of that month is stored."));
-  }
   const commitmentRaw = read("commitment");
   if (!commitmentRaw) return fail("missing_commitment");
   const commitment = parseDay(commitmentRaw);
@@ -783,6 +783,7 @@ async function buildParsed(
       end: coverage.end,
       pullOut,
       generation: generation?.iso ?? null,
+      generationDayAssumed: generation?.assumedDay === true,
       commitment,
       dataSubmission,
       warnings,
@@ -814,7 +815,9 @@ function classifyExisting(row: ParsedRow, entry: SyncEntry, mode: "exact" | "sho
 function desiredFrom(row: ParsedRow, existing: SyncEntry | null): Desired {
   const commitment = lockDate(existing?.commitment_schedule ?? null, existing?.commitment_schedule_adjustment_reason ?? null, row.commitment);
   const pull = lockDate(existing?.stability_pull_out_date ?? null, existing?.stability_pull_out_adjustment_reason ?? null, row.pullOut);
-  const generation = lockDate(existing?.apqr_generation_date ?? null, existing?.apqr_generation_adjustment_reason ?? null, row.generation);
+  const generation = existing
+    ? { date: existing.apqr_generation_date, reason: existing.apqr_generation_adjustment_reason }
+    : { date: row.generation, reason: row.generation ? SYNC_ADJUSTMENT_REASON : null };
   const coverageChanged = !existing || existing.review_coverage_start !== row.start || existing.review_coverage_end !== row.end;
   let coverageReason = existing?.review_coverage_adjustment_reason ?? null;
   if (!existing) coverageReason = isStandardOneYearCoverage(row.start, row.end) ? null : SYNC_ADJUSTMENT_REASON;
@@ -846,6 +849,7 @@ function lockDate(existingDate: string | null, existingReason: string | null, sh
 function fieldChanges(existing: SyncEntry | null, desired: Desired): FieldChange[] {
   const changes: FieldChange[] = [];
   for (const field of DESIRED_FIELDS) {
+    if (existing && (field === "apqr_generation_date" || field === "apqr_generation_adjustment_reason")) continue;
     const from = existing ? canonicalField(existing, field) : null;
     const to = desired[field];
     if ((from ?? null) !== (to ?? null)) changes.push({ field, from, to });
@@ -895,9 +899,6 @@ function updateAction(row: ParsedRow, entry: SyncEntry, desired: Desired, change
   if (changed.has("stability_pull_out_date") || changed.has("stability_pull_out_adjustment_reason")) {
     fields.stability_pull_out_date = desired.stability_pull_out_date;
   }
-  if (changed.has("apqr_generation_date") || changed.has("apqr_generation_adjustment_reason")) {
-    fields.apqr_generation_date = desired.apqr_generation_date;
-  }
   if (changed.has("scheduler_remarks")) fields.scheduler_remarks = desired.scheduler_remarks;
   if (changed.has("review_coverage_adjustment_reason")) fields.set_coverage_reason = true;
   return {
@@ -929,6 +930,16 @@ function flagDiff(rowRef: string, entryKey: string, reason: string, rowWarnings:
 
 function warn(rowRef: string, code: string, message: string): SyncWarning {
   return { row_ref: rowRef, code, message };
+}
+
+function warningsForInsert(row: ParsedRow, warned: Set<string>, planWarnings: SyncWarning[]): SyncWarning[] {
+  if (!row.generationDayAssumed) return row.warnings;
+  const warning = warn(row.rowRef, "generation_day_assumed", "Drafting month has no day. The last day of that month is stored.");
+  if (!warned.has(row.rowRef)) {
+    warned.add(row.rowRef);
+    planWarnings.push(warning);
+  }
+  return [...row.warnings, warning];
 }
 
 function scheduleKey(clientId: string, productCode: string, start: string, end: string): string {
