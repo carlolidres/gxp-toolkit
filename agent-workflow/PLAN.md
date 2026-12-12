@@ -2,6 +2,12 @@
 
 Last Updated: `2026-12-12`
 
+## APQR generation date stays on existing rows
+
+Objective: stop the schedule sync from writing `apqr_generation_date` on an existing scheduler row. Inserts still store the last day of the drafting month. A new migration replaces the apply function. Synthetic data only.
+
+Files: `mcp-server/src/apqrSync.ts`, `mcp-server/test/apqr-sync.test.ts`, `docs/apqr-schedule-sync/`, `supabase/migrations/20261212120000_apqr_keep_existing_generation_date.sql`.
+
 ## APQR 2027 schedule sync follow-up
 
 Objective: last day of a drafting month, one update when a stored product code splits to the same set, n8n header-by-name with Month plus Year and a footer stop, and a test that documents coverage-end update versus `completed_coverage_change` versus no change. No new SQL. Completed, historical, and app-managed rows stay untouched. Synthetic data only.

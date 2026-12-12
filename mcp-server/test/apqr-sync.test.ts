@@ -206,7 +206,7 @@ describe("APQR schedule sync planner", () => {
     assert.match(DATA_SUBMISSION_PREFIX, /Data Submission to Validation/);
   });
 
-  test("stores the last day of a drafting month in preview and on the update action", async () => {
+  test("stores the last day of a drafting month on insert and leaves an existing date", async () => {
     const inserted = await planApqrSync(input([{
       ...BASE_ROW,
       "Drafting Month/APQR Generation Date": "Feb 2027",
@@ -238,31 +238,59 @@ describe("APQR schedule sync planner", () => {
     assert.equal(explicitInsert?.op === "insert" ? explicitInsert.apqr_generation_date : "", "2027-02-15");
     assert.equal(explicit.warnings.some((warning) => warning.code === "generation_day_assumed"), false);
 
-    const existing = entry({
-      apqr_generation_date: "2027-02-01",
-      apqr_generation_adjustment_reason: SYNC_ADJUSTMENT_REASON,
+    const remarks = JSON.stringify(["Data Submission to Validation: 2027-09-15"]);
+    const kept = entry({
+      apqr_generation_date: "2027-10-30",
+      apqr_generation_adjustment_reason: "Drafted in the app",
+      commitment_schedule_adjustment_reason: SYNC_ADJUSTMENT_REASON,
+      stability_pull_out_adjustment_reason: SYNC_ADJUSTMENT_REASON,
+      scheduler_remarks: remarks,
     });
-    const updated = await planApqrSync(input([{
+    const quiet = await planApqrSync(input([{
       ...BASE_ROW,
-      "Drafting Month/APQR Generation Date": "Feb 2027",
-    }]), context([existing]));
-    assert.equal(updated.counts.insert, 0);
-    assert.equal(updated.counts.update, 1);
-    const update = updated.actions.find((action) => action.op === "update");
-    assert.equal(update?.op === "update" ? update.fields.apqr_generation_date : "", "2027-02-28");
+      "Drafting Month/APQR Generation Date": "Nov 2027",
+    }]), context([kept]));
+    assert.equal(quiet.counts.unchanged, 1);
+    assert.equal(quiet.counts.update, 0);
+    assert.equal(quiet.counts.insert, 0);
+    assert.equal(quiet.warnings.some((warning) => warning.code === "generation_day_assumed"), false);
 
-    const completed = entry({
-      apqr_generation_date: "2027-02-01",
-      report_status: "Client Approved",
-    });
+    const renamed = await planApqrSync(input([{
+      ...BASE_ROW,
+      "Drafting Month/APQR Generation Date": "Nov 2027",
+    }]), context([entry({
+      ...kept,
+      product_name: "Previous Name",
+    })]));
+    assert.equal(renamed.counts.update, 1);
+    assert.equal(renamed.counts.insert, 0);
+    const update = renamed.actions.find((action) => action.op === "update");
+    assert.equal(update?.op === "update" ? update.fields.product_name : "", "Synthetic Tablet");
+    assert.equal(update?.op === "update" ? "apqr_generation_date" in update.fields : true, false);
+    const updateDiff = renamed.diffs.find((diff) => diff.outcome === "update");
+    assert.equal(updateDiff?.changes.some((change) => change.field === "apqr_generation_date" || change.field === "apqr_generation_adjustment_reason"), false);
+    assert.equal(renamed.warnings.some((warning) => warning.code === "generation_day_assumed"), false);
+
     const held = await planApqrSync(input([{
       ...BASE_ROW,
-      "Drafting Month/APQR Generation Date": "Feb 2027",
-    }]), context([completed]));
+      "Drafting Month/APQR Generation Date": "Nov 2027",
+    }]), context([entry({
+      ...kept,
+      report_status: "Client Approved",
+    })]));
+    assert.equal(held.counts.unchanged, 1);
     assert.equal(held.counts.update, 0);
-    assert.equal(held.counts.insert, 0);
-    assert.equal(held.actions.some((action) => action.op === "flag" && action.reason === "completed_record"), true);
-    assert.equal(held.warnings.some((warning) => warning.code === "generation_day_assumed"), true);
+    assert.equal(held.actions.some((action) => action.op === "flag"), false);
+    assert.equal(held.warnings.some((warning) => warning.code === "generation_day_assumed"), false);
+
+    const followUp = await readFile(new URL("../../supabase/migrations/20261212120000_apqr_keep_existing_generation_date.sql", import.meta.url), "utf8");
+    const original = await readFile(new URL("../../supabase/migrations/20261212000000_apqr_schedule_sync.sql", import.meta.url), "utf8");
+    assert.match(followUp, /CREATE OR REPLACE FUNCTION public\.apqr_apply_schedule_sync/);
+    assert.match(followUp, /SECURITY INVOKER/);
+    assert.doesNotMatch(followUp, /SECURITY DEFINER/i);
+    assert.doesNotMatch(executableSql(followUp), /WHEN v_fields \? 'apqr_generation_date'/);
+    assert.match(executableSql(original), /WHEN v_fields \? 'apqr_generation_date'/);
+    assert.match(executableSql(followUp), /sync_insert', 'apqr_generation_date'/);
   });
 
   test("updates one existing row when its product code splits to the same set", async () => {
