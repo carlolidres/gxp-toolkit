@@ -1,5 +1,17 @@
 # Current Handoff
 
+Last Updated: `2026-12-12`
+
+## APQR 2027 schedule sync (not applied, not deployed)
+
+Preview, apply, and list tools are on the MCP worker. The sheet rows are posted as JSON. `scheduler_remarks` already exists, so Data Submission to Validation is merged into that JSON list. The migration file is `supabase/migrations/20261212000000_apqr_schedule_sync.sql`. It was not applied. The optional completed-record policy was not created. No service-role key. No production deploy.
+
+| Check | Result |
+|---|---|
+| MCP `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` (wrangler dry-run) | PASS. 34 tests. Dry-run did not deploy |
+
+The migration must be applied by the owner before the tools can write. Until then, preview fails when it reads `source_hash`.
+
 Last Updated: `2026-12-08`
 
 ## Read-only remote MCP (2026-12-08)

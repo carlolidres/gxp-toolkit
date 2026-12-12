@@ -2,11 +2,11 @@
   "meta": {
     "project": "gxp-toolkit",
     "source": "database/sqlite/schema.sql + database/sqlite/edoc_schema.sql + database/sqlite/apqr_schema.sql + database/sqlite/cpv_schema.sql",
-    "generatedAt": "2026-10-03T12:28:01.334Z",
+    "generatedAt": "2026-12-12T05:35:45.318Z",
     "schemaVersion": null,
-    "tableCount": 63,
-    "edgeCount": 116,
-    "indexCount": 60
+    "tableCount": 65,
+    "edgeCount": 117,
+    "indexCount": 62
   },
   "nodes": [
     {
@@ -5784,7 +5784,7 @@
     {
       "id": "apqr_scheduler_entries",
       "type": "table",
-      "columnCount": 25,
+      "columnCount": 26,
       "primaryKeys": [
         "id"
       ],
@@ -5939,6 +5939,16 @@
         },
         {
           "name": "scheduler_remarks",
+          "type": "TEXT",
+          "notNull": false,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "source_hash",
           "type": "TEXT",
           "notNull": false,
           "primaryKey": false,
@@ -6665,6 +6675,372 @@
           "columns": [
             "entity_type",
             "entity_id"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "apqr_sync_runs",
+      "type": "table",
+      "columnCount": 21,
+      "primaryKeys": [
+        "id"
+      ],
+      "uniqueColumns": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": false,
+          "primaryKey": true,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "started_at",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "ended_at",
+          "type": "TEXT",
+          "notNull": false,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "actor_user_id",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "actor_profile_id",
+          "type": "TEXT",
+          "notNull": false,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "source_ref",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": "status IN ('preview', 'applying', 'applied', 'failed')",
+          "references": null
+        },
+        {
+          "name": "payload_hash",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "plan_hash",
+          "type": "TEXT",
+          "notNull": false,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "blocking_error",
+          "type": "TEXT",
+          "notNull": false,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "cycle_end_from",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "cycle_end_to",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "sheet_row_count",
+          "type": "INTEGER",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": "0",
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "app_entry_count",
+          "type": "INTEGER",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": "0",
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "insert_count",
+          "type": "INTEGER",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": "0",
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "update_count",
+          "type": "INTEGER",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": "0",
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "unchanged_count",
+          "type": "INTEGER",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": "0",
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "flag_count",
+          "type": "INTEGER",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": "0",
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "warning_count",
+          "type": "INTEGER",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": "0",
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "error_count",
+          "type": "INTEGER",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": "0",
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "errors",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": "'[]'",
+          "check": null,
+          "references": null
+        }
+      ],
+      "checks": [
+        {
+          "table": "apqr_sync_runs",
+          "expression": "status IN ('preview', 'applying', 'applied', 'failed')",
+          "columns": [
+            "status"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_apqr_sync_runs_actor",
+          "unique": false,
+          "table": "apqr_sync_runs",
+          "columns": [
+            "actor_user_id",
+            "started_at"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "apqr_sync_flags",
+      "type": "table",
+      "columnCount": 9,
+      "primaryKeys": [
+        "id"
+      ],
+      "uniqueColumns": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "TEXT",
+          "notNull": false,
+          "primaryKey": true,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "run_id",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": {
+            "table": "apqr_sync_runs",
+            "column": "id",
+            "onDelete": null,
+            "onUpdate": null
+          }
+        },
+        {
+          "name": "row_ref",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "entry_key",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "reason",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "payload_hash",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "detail",
+          "type": "TEXT",
+          "notNull": false,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        },
+        {
+          "name": "status",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": "'open'",
+          "check": "status IN ('open', 'resolved')",
+          "references": null
+        },
+        {
+          "name": "created_at",
+          "type": "TEXT",
+          "notNull": true,
+          "primaryKey": false,
+          "unique": false,
+          "default": null,
+          "check": null,
+          "references": null
+        }
+      ],
+      "checks": [
+        {
+          "table": "apqr_sync_flags",
+          "expression": "status IN ('open', 'resolved')",
+          "columns": [
+            "status"
+          ]
+        }
+      ],
+      "indexes": [
+        {
+          "name": "idx_apqr_sync_flags_run",
+          "unique": false,
+          "table": "apqr_sync_flags",
+          "columns": [
+            "run_id"
           ]
         }
       ]
@@ -11757,6 +12133,20 @@
       "onUpdate": null
     },
     {
+      "id": "apqr_sync_flags.run_id->apqr_sync_runs.id",
+      "type": "foreign_key",
+      "from": {
+        "table": "apqr_sync_flags",
+        "column": "run_id"
+      },
+      "to": {
+        "table": "apqr_sync_runs",
+        "column": "id"
+      },
+      "onDelete": null,
+      "onUpdate": null
+    },
+    {
       "id": "cpv_product_batches.product_id->cpv_products.id",
       "type": "foreign_key",
       "from": {
@@ -12402,6 +12792,23 @@
       "columns": [
         "entity_type",
         "entity_id"
+      ]
+    },
+    {
+      "name": "idx_apqr_sync_runs_actor",
+      "unique": false,
+      "table": "apqr_sync_runs",
+      "columns": [
+        "actor_user_id",
+        "started_at"
+      ]
+    },
+    {
+      "name": "idx_apqr_sync_flags_run",
+      "unique": false,
+      "table": "apqr_sync_flags",
+      "columns": [
+        "run_id"
       ]
     },
     {

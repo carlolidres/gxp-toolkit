@@ -1,0 +1,188 @@
+{
+  "name": "APQR 2027 schedule sync",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "8d2a6c1e-4b1a-4e1a-9c1a-111111111111",
+      "name": "Preview manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 200]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [{ "field": "weeks", "triggerAtDay": [1], "triggerAtHour": 6 }]
+        }
+      },
+      "id": "8d2a6c1e-4b1a-4e1a-9c1a-222222222222",
+      "name": "Weekly preview",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 420],
+      "disabled": true,
+      "notes": "Disabled until the owner turns it on. This path only previews."
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "2027 Sched"
+        },
+        "options": { "headerRow": 2 }
+      },
+      "id": "8d2a6c1e-4b1a-4e1a-9c1a-333333333333",
+      "name": "Read 2027 Sched",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [280, 280],
+      "notes": "Attach your own Google Sheets credential. None is stored in this file."
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nif (items.length === 0) {\n  throw new Error('The sheet returned no rows. Preview was not called.');\n}\nconst rows = items.map((item, index) => ({ row_number: index + 3, ...item.json }));\nreturn [{ json: { source_ref: '2027 Sched', header_rows: 2, rows } }];"
+      },
+      "id": "8d2a6c1e-4b1a-4e1a-9c1a-444444444444",
+      "name": "Build preview payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [560, 280]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gxp-toolkit-mcp.carlolidres.workers.dev/mcp",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Accept", "value": "application/json, text/event-stream" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'preview_apqr_schedule_sync', arguments: $json } }) }}",
+        "options": {}
+      },
+      "id": "8d2a6c1e-4b1a-4e1a-9c1a-555555555555",
+      "name": "MCP preview",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [840, 280],
+      "notes": "Attach your own MCP OAuth credential. Do not paste a token here."
+    },
+    {
+      "parameters": {},
+      "id": "8d2a6c1e-4b1a-4e1a-9c1a-666666666666",
+      "name": "Stop for human approval",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1120, 280],
+      "notes": "Copy run_id from the preview. Do not connect this node to apply."
+    },
+    {
+      "parameters": {},
+      "id": "8d2a6c1e-4b1a-4e1a-9c1a-777777777777",
+      "name": "Apply after approval",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 680]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            { "id": "preview-run", "name": "preview_run_id", "value": "PASTE_PREVIEW_RUN_ID", "type": "string" },
+            { "id": "confirm-flag", "name": "confirm", "value": true, "type": "boolean" }
+          ]
+        }
+      },
+      "id": "8d2a6c1e-4b1a-4e1a-9c1a-888888888888",
+      "name": "Set preview run",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [280, 680]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "REPLACE_WITH_SPREADSHEET_ID"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "2027 Sched"
+        },
+        "options": { "headerRow": 2 }
+      },
+      "id": "8d2a6c1e-4b1a-4e1a-9c1a-999999999999",
+      "name": "Read sheet again",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [560, 680],
+      "notes": "Same spreadsheet as the preview. Attach your own credential."
+    },
+    {
+      "parameters": {
+        "jsCode": "const preview = $('Set preview run').first().json;\nif (!preview.preview_run_id || preview.preview_run_id === 'PASTE_PREVIEW_RUN_ID') {\n  throw new Error('Paste the preview run id before applying.');\n}\nif (preview.confirm !== true) {\n  throw new Error('Apply needs confirm set to true.');\n}\nconst items = $input.all();\nif (items.length === 0) {\n  throw new Error('The sheet returned no rows. Apply was not called.');\n}\nconst rows = items.map((item, index) => ({ row_number: index + 3, ...item.json }));\nreturn [{ json: { source_ref: '2027 Sched', header_rows: 2, preview_run_id: preview.preview_run_id, confirm: true, rows } }];"
+      },
+      "id": "8d2a6c1e-4b1a-4e1a-9c1a-aaaaaaaaaaaa",
+      "name": "Build apply payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [840, 680]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gxp-toolkit-mcp.carlolidres.workers.dev/mcp",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Accept", "value": "application/json, text/event-stream" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'apply_apqr_schedule_sync', arguments: $json } }) }}",
+        "options": {}
+      },
+      "id": "8d2a6c1e-4b1a-4e1a-9c1a-bbbbbbbbbbbb",
+      "name": "MCP apply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 680],
+      "notes": "Attach your own MCP OAuth credential. Do not paste a token here."
+    }
+  ],
+  "connections": {
+    "Preview manually": { "main": [[{ "node": "Read 2027 Sched", "type": "main", "index": 0 }]] },
+    "Weekly preview": { "main": [[{ "node": "Read 2027 Sched", "type": "main", "index": 0 }]] },
+    "Read 2027 Sched": { "main": [[{ "node": "Build preview payload", "type": "main", "index": 0 }]] },
+    "Build preview payload": { "main": [[{ "node": "MCP preview", "type": "main", "index": 0 }]] },
+    "MCP preview": { "main": [[{ "node": "Stop for human approval", "type": "main", "index": 0 }]] },
+    "Apply after approval": { "main": [[{ "node": "Set preview run", "type": "main", "index": 0 }]] },
+    "Set preview run": { "main": [[{ "node": "Read sheet again", "type": "main", "index": 0 }]] },
+    "Read sheet again": { "main": [[{ "node": "Build apply payload", "type": "main", "index": 0 }]] },
+    "Build apply payload": { "main": [[{ "node": "MCP apply", "type": "main", "index": 0 }]] }
+  },
+  "pinData": {},
+  "settings": { "executionOrder": "v1" },
+  "staticData": null,
+  "meta": { "templateCredsSetupCompleted": false }
+}

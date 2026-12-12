@@ -1,5 +1,15 @@
 # Active Plan
 
+Last Updated: `2026-12-12`
+
+## APQR 2027 schedule sync
+
+Objective: add a previewed, audited sync from posted sheet rows into `apqr_scheduler_entries` through the existing MCP worker. Acceptance: dry-run and apply tools, a run log and review flags, no deletes, no client creation, no changes to completed rows, synthetic tests only, migration file not applied.
+
+Files: `supabase/migrations/20261212000000_apqr_schedule_sync.sql`, `mcp-server/src/apqrSync.ts`, `mcp-server/src/apqrSyncIo.ts`, `docs/apqr-schedule-sync/`.
+
+The CPV plan below is unchanged.
+
 Last Updated: `2026-10-24`
 
 Plan Owner: `Cursor`

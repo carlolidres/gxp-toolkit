@@ -1,10 +1,10 @@
-# SQLite Schema Report — GxP Toolkit (2026-10-03)
+# SQLite Schema Report — GxP Toolkit (2026-12-12)
 
 ## Summary
 - Source: `database/sqlite/schema.sql + database/sqlite/edoc_schema.sql + database/sqlite/apqr_schema.sql + database/sqlite/cpv_schema.sql`
 - Schema version: **unknown**
-- Tables: **63** · Foreign keys: **116** · Indexes: **60**
-- Generated: 2026-10-03T12:28:01.334Z
+- Tables: **65** · Foreign keys: **117** · Indexes: **62**
+- Generated: 2026-12-12T05:35:45.318Z
 
 ## Agent Usage
 
@@ -804,6 +804,7 @@ Regenerate with `npm run db:map` after editing `database/sqlite/schema.sql`.
 | `stability_pull_out_adjustment_reason` | TEXT | YES |  |  |  |  |  |
 | `product_status` | TEXT | NO |  |  | 'Active' | `product_status IN ('Active', 'End-of-Lif…` |  |
 | `scheduler_remarks` | TEXT | YES |  |  |  |  |  |
+| `source_hash` | TEXT | YES |  |  |  |  |  |
 | `apqr_generation_date` | TEXT | YES |  |  |  |  |  |
 | `commitment_schedule_adjustment_reason` | TEXT | YES |  |  |  |  |  |
 | `apqr_generation_adjustment_reason` | TEXT | YES |  |  |  |  |  |
@@ -902,6 +903,58 @@ Regenerate with `npm run db:map` after editing `database/sqlite/schema.sql`.
 
 **Indexes:**
 - `idx_apqr_audit_entity` (entity_type, entity_id)
+
+### `apqr_sync_runs`
+
+| Column | Type | Null | PK | Unique | Default | Check | References |
+|--------|------|------|----|--------|---------|-------|------------|
+| `id` | TEXT | YES | YES |  |  |  |  |
+| `started_at` | TEXT | NO |  |  |  |  |  |
+| `ended_at` | TEXT | YES |  |  |  |  |  |
+| `actor_user_id` | TEXT | NO |  |  |  |  |  |
+| `actor_profile_id` | TEXT | YES |  |  |  |  |  |
+| `source_ref` | TEXT | NO |  |  |  |  |  |
+| `status` | TEXT | NO |  |  |  | `status IN ('preview', 'applying', 'appli…` |  |
+| `payload_hash` | TEXT | NO |  |  |  |  |  |
+| `plan_hash` | TEXT | YES |  |  |  |  |  |
+| `blocking_error` | TEXT | YES |  |  |  |  |  |
+| `cycle_end_from` | TEXT | NO |  |  |  |  |  |
+| `cycle_end_to` | TEXT | NO |  |  |  |  |  |
+| `sheet_row_count` | INTEGER | NO |  |  | 0 |  |  |
+| `app_entry_count` | INTEGER | NO |  |  | 0 |  |  |
+| `insert_count` | INTEGER | NO |  |  | 0 |  |  |
+| `update_count` | INTEGER | NO |  |  | 0 |  |  |
+| `unchanged_count` | INTEGER | NO |  |  | 0 |  |  |
+| `flag_count` | INTEGER | NO |  |  | 0 |  |  |
+| `warning_count` | INTEGER | NO |  |  | 0 |  |  |
+| `error_count` | INTEGER | NO |  |  | 0 |  |  |
+| `errors` | TEXT | NO |  |  | '[]' |  |  |
+
+**Indexes:**
+- `idx_apqr_sync_runs_actor` (actor_user_id, started_at)
+
+**CHECK constraints:**
+- `status IN ('preview', 'applying', 'applied', 'failed')`
+
+### `apqr_sync_flags`
+
+| Column | Type | Null | PK | Unique | Default | Check | References |
+|--------|------|------|----|--------|---------|-------|------------|
+| `id` | TEXT | YES | YES |  |  |  |  |
+| `run_id` | TEXT | NO |  |  |  |  | `apqr_sync_runs.id` |
+| `row_ref` | TEXT | NO |  |  |  |  |  |
+| `entry_key` | TEXT | NO |  |  |  |  |  |
+| `reason` | TEXT | NO |  |  |  |  |  |
+| `payload_hash` | TEXT | NO |  |  |  |  |  |
+| `detail` | TEXT | YES |  |  |  |  |  |
+| `status` | TEXT | NO |  |  | 'open' | `status IN ('open', 'resolved')` |  |
+| `created_at` | TEXT | NO |  |  |  |  |  |
+
+**Indexes:**
+- `idx_apqr_sync_flags_run` (run_id)
+
+**CHECK constraints:**
+- `status IN ('open', 'resolved')`
 
 ### `apqr_id_sequences`
 
@@ -1512,6 +1565,7 @@ Regenerate with `npm run db:map` after editing `database/sqlite/schema.sql`.
 - `apqr_scheduler_entries.client_id` → `apqr_clients.id`
 - `apqr_records.scheduler_entry_id` → `apqr_scheduler_entries.id` (ON DELETE CASCADE)
 - `apqr_follow_ups.record_id` → `apqr_records.id` (ON DELETE CASCADE)
+- `apqr_sync_flags.run_id` → `apqr_sync_runs.id`
 - `cpv_product_batches.product_id` → `cpv_products.id`
 - `cpv_packaging_orders.batch_id` → `cpv_product_batches.id`
 - `cpv_protocols.product_id` → `cpv_products.id`
@@ -1575,6 +1629,8 @@ Regenerate with `npm run db:map` after editing `database/sqlite/schema.sql`.
 | `idx_apqr_records_apr_ref` | `apqr_records` | apr_reference_number |  |
 | `idx_apqr_follow_ups_record` | `apqr_follow_ups` | record_id |  |
 | `idx_apqr_audit_entity` | `apqr_audit_events` | entity_type, entity_id |  |
+| `idx_apqr_sync_runs_actor` | `apqr_sync_runs` | actor_user_id, started_at |  |
+| `idx_apqr_sync_flags_run` | `apqr_sync_flags` | run_id |  |
 | `idx_cpv_products_code` | `cpv_products` | product_code |  |
 | `idx_cpv_products_status` | `cpv_products` | status |  |
 | `idx_cpv_products_name` | `cpv_products` | product_name |  |
@@ -1698,6 +1754,7 @@ erDiagram
   apqr_clients ||--o{ apqr_scheduler_entries : "client_id"
   apqr_scheduler_entries ||--o{ apqr_records : "scheduler_entry_id"
   apqr_records ||--o{ apqr_follow_ups : "record_id"
+  apqr_sync_runs ||--o{ apqr_sync_flags : "run_id"
   cpv_products ||--o{ cpv_product_batches : "product_id"
   cpv_product_batches ||--o{ cpv_packaging_orders : "batch_id"
   cpv_products ||--o{ cpv_protocols : "product_id"
@@ -2247,6 +2304,7 @@ erDiagram
     text stability_pull_out_adjustment_reason
     text product_status
     text scheduler_remarks
+    text source_hash
     text apqr_generation_date
     text commitment_schedule_adjustment_reason
     text apqr_generation_adjustment_reason
@@ -2309,6 +2367,40 @@ erDiagram
     text performed_by
     text performed_by_name
     text performed_at
+  }
+  apqr_sync_runs {
+    text id PK
+    text started_at
+    text ended_at
+    text actor_user_id
+    text actor_profile_id
+    text source_ref
+    text status
+    text payload_hash
+    text plan_hash
+    text blocking_error
+    text cycle_end_from
+    text cycle_end_to
+    integer sheet_row_count
+    integer app_entry_count
+    integer insert_count
+    integer update_count
+    integer unchanged_count
+    integer flag_count
+    integer warning_count
+    integer error_count
+    text errors
+  }
+  apqr_sync_flags {
+    text id PK
+    text run_id FK
+    text row_ref
+    text entry_key
+    text reason
+    text payload_hash
+    text detail
+    text status
+    text created_at
   }
   apqr_id_sequences {
     integer year PK

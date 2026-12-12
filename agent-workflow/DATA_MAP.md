@@ -1,6 +1,6 @@
 # Data Map
 
-Last Updated: `2026-12-08`
+Last Updated: `2026-12-12`
 
 ## Purpose
 
@@ -26,9 +26,11 @@ Workflow app status: `workflow-app/` uses its own local SQLite store for approva
 
 ## Read-only MCP
 
-`mcp-server/` is a separate Cloudflare Worker. It is not a Supabase migration and it does not add tables, policies, or grants. Each caller signs in with Supabase Auth. Queries send that user's JWT plus the anon key. Existing policies still decide visibility.
+`mcp-server/` is a separate Cloudflare Worker. Each caller signs in with Supabase Auth. Queries send that user's JWT plus the anon key. Existing policies still decide visibility. The worker does not apply migrations.
 
-The worker may SELECT only `profiles` (no signature image or avatar), `edoc_documents` (metadata, no files or hashes), `routing_documents` (no signatory tracker), and `apqr_scheduler_entries` (schedule identity, no billing columns). PayMongo, subscription, billing, signature, and certificate tables are not queried.
+The worker may SELECT `profiles` (no signature image or avatar), `edoc_documents` (metadata, no files or hashes), `routing_documents` (no signatory tracker), `apqr_clients`, `apqr_scheduler_entries`, `apqr_records` (status and client sign-off date only, through the schedule embed), `apqr_sync_runs`, and `apqr_sync_flags`. PayMongo, subscription, billing, signature, and certificate tables are not queried.
+
+`supabase/migrations/20261212000000_apqr_schedule_sync.sql` is not applied by this change. It adds `apqr_scheduler_entries.source_hash`, `apqr_sync_runs`, `apqr_sync_flags`, and invoker functions `apqr_record_sync_audit` and `apqr_apply_schedule_sync`. `scheduler_remarks` already exists and stores the JSON list the app edits. The optional completed-record policy in `supabase/scripts/optional_apqr_completed_record_rls.sql` is comments plus a notice and does not create a policy.
 
 ## Supabase Sources
 

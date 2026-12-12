@@ -43,6 +43,7 @@ CREATE TABLE IF NOT EXISTS apqr_scheduler_entries (
   product_status                    TEXT NOT NULL DEFAULT 'Active'
                                       CHECK (product_status IN ('Active', 'End-of-Life')),
   scheduler_remarks                 TEXT,
+  source_hash                       TEXT,
   apqr_generation_date              TEXT,
   commitment_schedule_adjustment_reason TEXT,
   apqr_generation_adjustment_reason TEXT,
@@ -128,6 +129,51 @@ CREATE TABLE IF NOT EXISTS apqr_audit_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_apqr_audit_entity ON apqr_audit_events(entity_type, entity_id);
+
+-- Schedule sync log. Mirrors supabase/migrations/20261212000000_apqr_schedule_sync.sql.
+-- source_hash on apqr_scheduler_entries is the optional change-detection hash.
+
+CREATE TABLE IF NOT EXISTS apqr_sync_runs (
+  id                 TEXT PRIMARY KEY,
+  started_at         TEXT NOT NULL,
+  ended_at           TEXT,
+  actor_user_id      TEXT NOT NULL,
+  actor_profile_id   TEXT,
+  source_ref         TEXT NOT NULL,
+  status             TEXT NOT NULL CHECK (status IN ('preview', 'applying', 'applied', 'failed')),
+  payload_hash       TEXT NOT NULL,
+  plan_hash          TEXT,
+  blocking_error     TEXT,
+  cycle_end_from     TEXT NOT NULL,
+  cycle_end_to       TEXT NOT NULL,
+  sheet_row_count    INTEGER NOT NULL DEFAULT 0,
+  app_entry_count    INTEGER NOT NULL DEFAULT 0,
+  insert_count       INTEGER NOT NULL DEFAULT 0,
+  update_count       INTEGER NOT NULL DEFAULT 0,
+  unchanged_count    INTEGER NOT NULL DEFAULT 0,
+  flag_count         INTEGER NOT NULL DEFAULT 0,
+  warning_count      INTEGER NOT NULL DEFAULT 0,
+  error_count        INTEGER NOT NULL DEFAULT 0,
+  errors             TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE INDEX IF NOT EXISTS idx_apqr_sync_runs_actor ON apqr_sync_runs(actor_user_id, started_at);
+
+CREATE TABLE IF NOT EXISTS apqr_sync_flags (
+  id            TEXT PRIMARY KEY,
+  run_id        TEXT NOT NULL REFERENCES apqr_sync_runs(id),
+  row_ref       TEXT NOT NULL,
+  entry_key     TEXT NOT NULL,
+  reason        TEXT NOT NULL,
+  payload_hash  TEXT NOT NULL,
+  detail        TEXT,
+  status        TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+  created_at    TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_apqr_sync_flags_run ON apqr_sync_flags(run_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_apqr_sync_flags_open_key
+  ON apqr_sync_flags(entry_key, reason) WHERE status = 'open';
 
 CREATE TABLE IF NOT EXISTS apqr_id_sequences (
   year        INTEGER NOT NULL PRIMARY KEY,

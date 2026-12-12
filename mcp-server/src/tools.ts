@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { applyApqrScheduleSync, listApqrSyncFlags, previewApqrScheduleSync } from "./apqrSyncIo";
+import { applyInput, listFlagsInput, previewInput } from "./apqrSync";
 import { READ_SCOPE } from "./access";
 import { AuditNotRecorded, changeSummary, documentChanges, validationChanges } from "./audit";
 import {
@@ -402,6 +404,37 @@ export const TOOLS: ToolDef[] = [
         docTracer: tracer,
         details: changeSummary(email, change),
       }), { table: "audit_events", action: "Updated document" });
+    },
+  }),
+  tool({
+    name: "preview_apqr_schedule_sync",
+    title: "Preview APQR schedule sync",
+    description: "Dry-run the 2027 APQR schedule sync. Compares posted sheet rows with schedule rows whose coverage ends from 31 Oct 2026 through 31 Oct 2027. Returns insert, update, unchanged, and flag counts, a per-row diff, and sheet-versus-app counts. Writes one preview run and does not change schedule rows. Rows in the app that are missing from the sheet are flagged, not deleted. Completed rows are flagged, not changed.",
+    input: previewInput,
+    annotations: CREATE_ONLY,
+    writes: true,
+    async run(args, db, actor) {
+      return previewApqrScheduleSync(previewInput.parse(args), db, actor);
+    },
+  }),
+  tool({
+    name: "apply_apqr_schedule_sync",
+    title: "Apply APQR schedule sync",
+    description: "Apply a previewed 2027 APQR schedule sync. Requires the preview run id, the same rows, and confirm true. Upserts on client, product code, and coverage. A second apply of the same preview does not write again. A failed row is logged and the other rows continue. Does not delete rows, create clients, or change completed reviews.",
+    input: applyInput,
+    annotations: UPDATE_ONLY,
+    writes: true,
+    async run(args, db, actor) {
+      return applyApqrScheduleSync(applyInput.parse(args), db, actor);
+    },
+  }),
+  tool({
+    name: "list_apqr_sync_flags",
+    title: "List APQR sync flags",
+    description: "List open APQR schedule-sync review flags for the signed-in user. Read-only. Flags are not deletions.",
+    input: listFlagsInput,
+    async run(args, db) {
+      return listApqrSyncFlags(listFlagsInput.parse(args), db);
     },
   }),
 ];
