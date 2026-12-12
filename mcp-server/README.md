@@ -2,7 +2,7 @@
 
 Remote MCP server for the GxP Toolkit production database. ChatGPT, n8n, and Grok Bot sign in as a real app user. Every read and write uses that user's Supabase JWT and the anon key, so the existing row-level security decides what that user can see or change.
 
-This folder does not change the React app, Supabase schema, RLS policies, roles, approvals, e-signatures, or audit trail. It does not use a service-role key.
+This folder does not change the React app, Supabase schema, RLS policies, roles, approvals, or e-signatures. It appends a new audit row for each saved edit and does not edit or delete existing audit rows. It does not use a service-role key.
 
 ## Why Cloudflare Workers
 
@@ -58,11 +58,23 @@ The existing eDoc update policy still applies. A change is saved only when the c
 | `id`, `created_at` | Identity and system timestamps. `updated_at` is set by the server, not the caller |
 | `updated_by` | Server sets it from the signed-in email. Callers cannot pass it |
 | Files, hashes, object keys, certificates, signature images | Out of scope, same as the read tools |
-| `audit_events`, `edoc_audit_events` | Audit history. These tools do not insert, edit, or delete audit rows. A direct metadata update is not copied into the audit log, because no database trigger does that |
+| Existing audit rows | Cannot be edited or deleted. A successful create or update appends one new row. See Audit below |
 | APQR schedule rows | `product_status` and `commitment_schedule_status` are schedule state, and the other columns are not clearly separate from it |
 | `profiles` | Role and active flag are permissions |
 
 Delete is not implemented. Approve, sign, reject, return, close, cancel, and archive are not tools, and those words are rejected if sent as fields.
+
+## Audit
+
+A successful change appends one audit row for the signed-in user. The field change and the audit row are two requests. They are not one database transaction. If the audit request fails after the field change is saved, the tool returns an error that says the field change was saved and the audit record was not written, and it includes the saved row.
+
+| Change | Audit record |
+|---|---|
+| `create_document` | `edoc_create_audit_event` appends `edoc_audit_events` with event `document_created`. The function sets the actor from the caller's login. Direct insert into that table is blocked by row-level security |
+| `update_document` | Same function, event `document_updated`, with the previous and new ordinary fields |
+| `update_validation` | Insert into `audit_events` with action `Updated document`, the signed-in email, the routing tracker, and the field differences. Authenticated users can insert that table and cannot update or delete it |
+
+`document_created` is the event the app already writes when a document is created. The app has no separate event for a metadata-only edit, so an ordinary update uses `document_updated`. Validation updates use the same action name as the app, `Updated document`.
 
 Not included, because they are not in this production database or they are out of scope: CPV workbooks, VMP equipment sheets stored in the browser, PayMongo and other billing tables, e-signature images, PDF object keys, and certificate secrets.
 

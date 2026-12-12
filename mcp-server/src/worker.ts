@@ -20,7 +20,7 @@ type AuthedContext = ExecutionContext & {
 };
 
 function createServer(env: Env, props: GrantProps): McpServer {
-  const server = new McpServer({ name: "gxp-toolkit", version: "1.1.0" });
+  const server = new McpServer({ name: "gxp-toolkit", version: "1.1.1" });
   const db = createReadDb(env, props.supabaseAccessToken);
   const actor = { userId: props.userId, email: props.email };
   for (const item of TOOLS) {

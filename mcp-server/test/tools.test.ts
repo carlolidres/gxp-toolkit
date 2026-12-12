@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { accountBlockReason } from "../src/access.ts";
 import { accessTokenTtlSeconds, grantPropsFrom, nextGrantProps, openJson, parseGrantProps, sealJson } from "../src/session.ts";
-import type { PasswordSession, SelectSpec, UserDb } from "../src/supabase.ts";
+import type { EdocAuditSpec, PasswordSession, SelectSpec, UserDb, ValidationAuditSpec } from "../src/supabase.ts";
 import { escapeHtml, presentRow, summarizeArgs } from "../src/text.ts";
 import { executeTool, TOOLS } from "../src/tools.ts";
 
@@ -159,8 +159,21 @@ describe("writes", () => {
     assert.equal(text(result).includes(PROFILE), false);
     assert.equal(text(result).includes("SIGNED-SENTINEL"), false);
     assert.equal(text(result).includes("signature_data_url"), false);
+    assert.equal(created.audits[0]?.kind, "edoc");
+    assert.equal(created.audits[0]?.edoc?.eventType, "document_created");
+    assert.equal(created.audits[0]?.edoc?.organizationId, ORG);
+    assert.equal(created.audits[0]?.edoc?.documentId, DOC);
+    assert.equal(created.audits[0]?.edoc?.previous, null);
+    assert.equal(created.audits[0]?.edoc?.next?.title, "Gowning");
+    assert.equal(Object.hasOwn(created.audits[0]?.edoc?.next ?? {}, "status"), false);
+    assert.match(text(result), /document_created/);
 
-    const updated = fake([{ id: DOC, title: "Gowning revised" }], [], true);
+    const updated = fake([{
+      id: DOC,
+      organization_id: ORG,
+      title: "Gowning",
+      description: "Ordinary note",
+    }], [], true);
     const revision = await executeTool("update_document", {
       id: DOC,
       fields: { title: "Gowning revised", description: "Shorter note" },
@@ -173,8 +186,18 @@ describe("writes", () => {
     assert.match(String(updated.writes[0]?.body.updated_at), /^\d{4}-\d{2}-\d{2}T/);
     assert.equal(Object.hasOwn(updated.writes[0]?.body ?? {}, "status"), false);
     assert.equal(text(revision).includes("SIGNED-SENTINEL"), false);
+    assert.equal(updated.audits[0]?.edoc?.eventType, "document_updated");
+    assert.equal(updated.audits[0]?.edoc?.organizationId, ORG);
+    assert.equal(updated.audits[0]?.edoc?.previous?.title, "Gowning");
+    assert.equal(updated.audits[0]?.edoc?.next?.title, "Gowning revised");
+    assert.equal(Object.hasOwn(updated.audits[0]?.edoc?.next ?? {}, "status"), false);
 
-    const validation = fake([{ routing_tracker: "API8", remarks: "Hold one lot" }], [], true);
+    const validation = fake([{
+      routing_tracker: "API8",
+      doc_tracer: "DT-1",
+      remarks: "note",
+      batch_no: "B-1",
+    }], [], true);
     const held = await executeTool("update_validation", {
       routing_tracker: "API8",
       fields: { remarks: "Hold one lot", batch_no: "B-9", target_completion_date: "2026-12-20" },
@@ -189,6 +212,13 @@ describe("writes", () => {
     assert.equal(validation.writes[0]?.select.includes("signatories"), false);
     assert.equal(text(held).includes("Hold one lot"), true);
     assert.equal(text(held).includes("SIGNED-SENTINEL"), false);
+    assert.equal(validation.audits[0]?.kind, "validation");
+    assert.equal(validation.audits[0]?.validation?.userEmail, "ada@example.com");
+    assert.equal(validation.audits[0]?.validation?.routingTracker, "API8");
+    assert.equal(validation.audits[0]?.validation?.docTracer, "DT-1");
+    assert.match(validation.audits[0]?.validation?.details ?? "", /Remarks was changed from "note" to "Hold one lot"/);
+    assert.match(validation.audits[0]?.validation?.details ?? "", /Updated by ada@example.com/);
+    assert.match(text(held), /Updated document/);
   });
 
   test("rejects workflow, permission, audit, and delete writes", async () => {
@@ -287,6 +317,45 @@ describe("writes", () => {
     }, unchanged.db, ACTOR, () => undefined, true);
     assert.match(text(empty), /No record was changed/);
     assert.equal(unchanged.writes.length, 1);
+    assert.equal(unchanged.audits.length, 0);
+  });
+
+  test("reports an audit miss after the field change is saved", async () => {
+    const failed = fake([{
+      id: DOC,
+      organization_id: ORG,
+      title: "Old title",
+    }], [], true, undefined, true);
+    const result = await executeTool("update_document", {
+      id: DOC,
+      fields: { title: "New title" },
+    }, failed.db, ACTOR, () => undefined, true);
+    assert.equal(result.isError, true);
+    assert.match(text(result), /The field change was saved, but the audit record was not written/);
+    assert.match(text(result), /New title/);
+    assert.equal(failed.writes.length, 1);
+    assert.equal(failed.writes[0]?.body.title, "New title");
+    assert.equal(failed.audits.length, 0);
+  });
+
+  test("cannot update or delete an audit record", async () => {
+    const harness = fake([{ id: DOC, organization_id: ORG, title: "Old" }], [], true);
+    for (const name of ["update_audit", "delete_audit", "delete_audit_event"]) {
+      const result = await executeTool(name, { id: "audit-1", details: "tamper" }, harness.db, ACTOR, () => undefined, true);
+      assert.equal(result.isError, true, name);
+    }
+    assert.equal(harness.writes.length, 0);
+    assert.equal(harness.audits.length, 0);
+
+    const unsigned = fake([{ routing_tracker: "API8", doc_tracer: "DT-1", remarks: "note" }], [], true);
+    const blocked = await executeTool("update_validation", {
+      routing_tracker: "API8",
+      fields: { remarks: "Later" },
+    }, unsigned.db, { userId: USER, email: "" }, () => undefined, true);
+    assert.equal(blocked.isError, true);
+    assert.match(text(blocked), /no email/);
+    assert.equal(unsigned.writes.length, 0);
+    assert.equal(unsigned.audits.length, 0);
   });
 });
 
@@ -345,14 +414,17 @@ function fake(
   next: Record<string, unknown>[][] = [],
   allowWrite = false,
   writeResult?: Record<string, unknown>[],
-): { db: UserDb; calls: SelectSpec[]; writes: WriteCall[] } {
+  auditFails = false,
+): { db: UserDb; calls: SelectSpec[]; writes: WriteCall[]; audits: AuditCall[] } {
   const calls: SelectSpec[] = [];
   const writes: WriteCall[] = [];
+  const audits: AuditCall[] = [];
   const selects = [rows, ...next];
   let index = 0;
   return {
     calls,
     writes,
+    audits,
     db: {
       async select(spec) {
         calls.push(spec);
@@ -370,11 +442,25 @@ function fake(
         writes.push({ op: "update", table: spec.table, body: spec.body, select: spec.select, filters: spec.filters });
         return writeResult ?? echo(spec.body);
       },
+      async appendEdocAudit(spec) {
+        if (!allowWrite || auditFails) throw new Error("permission denied for audit");
+        audits.push({ kind: "edoc", edoc: spec });
+      },
+      async appendValidationAudit(spec) {
+        if (!allowWrite || auditFails) throw new Error("permission denied for audit");
+        audits.push({ kind: "validation", validation: spec });
+      },
       async currentUser() {
         return { id: USER, email: "ada@example.com" };
       },
     },
   };
+}
+
+interface AuditCall {
+  kind: "edoc" | "validation";
+  edoc?: EdocAuditSpec;
+  validation?: ValidationAuditSpec;
 }
 
 interface WriteCall {

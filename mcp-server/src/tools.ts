@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { READ_SCOPE } from "./access";
+import { AuditNotRecorded, changeSummary, documentChanges, validationChanges } from "./audit";
 import {
   assertCallerFields,
   assertWriteBody,
@@ -308,7 +309,7 @@ export const TOOLS: ToolDef[] = [
     input: createDocumentInput,
     annotations: CREATE_ONLY,
     writes: true,
-    async run(args, db) {
+    async run(args, db, actor) {
       const input = createDocumentInput.parse(args);
       const owner = await resolveOwner(db);
       const body: Record<string, unknown> = {
@@ -320,8 +321,19 @@ export const TOOLS: ToolDef[] = [
       if (Object.prototype.hasOwnProperty.call(input, "due_at")) body.due_at = normalizeDue(input.due_at ?? null);
       assertWriteBody("edoc_documents", "insert", body);
       const rows = await db.insert({ table: "edoc_documents", select: EDOC_DETAIL, body });
-      if (rows.length !== 1) throw new Error("No record was changed.");
-      return { document: publicColumns(rows[0] ?? {}, EDOC_DETAIL) };
+      const row = rows[0];
+      const documentId = row?.id;
+      if (rows.length !== 1 || !row || !safeId(documentId)) throw new Error("No record was changed.");
+      const saved = { document: publicColumns(row, EDOC_DETAIL) };
+      const next = ordinaryFields(body, DOCUMENT_FIELDS);
+      return withAudit(saved, () => db.appendEdocAudit({
+        organizationId: owner.organizationId,
+        eventType: "document_created",
+        documentId,
+        reason: changeSummary(actor.email, { previous: null, next }),
+        previous: null,
+        next,
+      }), { table: "edoc_audit_events", event_type: "document_created" });
     },
   }),
   tool({
@@ -331,19 +343,31 @@ export const TOOLS: ToolDef[] = [
     input: updateDocumentInput,
     annotations: UPDATE_ONLY,
     writes: true,
-    async run(args, db) {
+    async run(args, db, actor) {
       const input = updateDocumentInput.parse(args);
       const body: Record<string, unknown> = { ...callerFields(input.fields, DOCUMENT_FIELDS), updated_at: stamp() };
       if (Object.prototype.hasOwnProperty.call(input.fields, "due_at")) body.due_at = normalizeDue(input.fields.due_at ?? null);
       assertWriteBody("edoc_documents", "update", body);
+      const before = await readOne(db, "edoc_documents", `organization_id,${DOCUMENT_FIELDS.join(",")}`, { id: `eq.${input.id}` });
       const rows = await db.update({
         table: "edoc_documents",
-        select: EDOC_DETAIL,
+        select: `organization_id,${EDOC_DETAIL}`,
         filters: { id: `eq.${input.id}` },
         body,
       });
-      if (rows.length !== 1) throw new Error("No record was changed.");
-      return { document: publicColumns(rows[0] ?? {}, EDOC_DETAIL) };
+      const row = rows[0];
+      if (rows.length !== 1 || !row) throw new Error("No record was changed.");
+      const saved = { document: publicColumns(row, EDOC_DETAIL) };
+      const organizationId = textValue(row.organization_id) || textValue(before?.organization_id);
+      const change = documentChanges(before ?? {}, body);
+      return withAudit(saved, () => db.appendEdocAudit({
+        organizationId,
+        eventType: "document_updated",
+        documentId: input.id,
+        reason: changeSummary(actor.email, change),
+        previous: change.previous,
+        next: change.next,
+      }), { table: "edoc_audit_events", event_type: "document_updated" });
     },
   }),
   tool({
@@ -355,18 +379,29 @@ export const TOOLS: ToolDef[] = [
     writes: true,
     async run(args, db, actor) {
       const input = updateValidationInput.parse(args);
-      const body: Record<string, unknown> = { ...callerFields(input.fields, VALIDATION_FIELDS), updated_at: stamp() };
       const email = editorEmail(actor.email);
-      if (email) body.updated_by = email;
+      if (!email) throw new Error("This connection has no email, so the change was not saved.");
+      const body: Record<string, unknown> = { ...callerFields(input.fields, VALIDATION_FIELDS), updated_at: stamp(), updated_by: email };
       assertWriteBody("routing_documents", "update", body);
+      const filters = { routing_tracker: `eq.${input.routing_tracker}` };
+      const before = await readOne(db, "routing_documents", VALIDATION_LIST, filters);
       const rows = await db.update({
         table: "routing_documents",
         select: VALIDATION_LIST,
-        filters: { routing_tracker: `eq.${input.routing_tracker}` },
+        filters,
         body,
       });
-      if (rows.length !== 1) throw new Error("No record was changed.");
-      return { validation: publicColumns(rows[0] ?? {}, VALIDATION_LIST) };
+      const row = rows[0];
+      if (rows.length !== 1 || !row) throw new Error("No record was changed.");
+      const saved = { validation: publicColumns(row, VALIDATION_LIST) };
+      const change = validationChanges(before ?? {}, body);
+      const tracer = textValue(row.doc_tracer) || textValue(before?.doc_tracer);
+      return withAudit(saved, () => db.appendValidationAudit({
+        userEmail: email,
+        routingTracker: input.routing_tracker,
+        docTracer: tracer,
+        details: changeSummary(email, change),
+      }), { table: "audit_events", action: "Updated document" });
     },
   }),
 ];
@@ -406,6 +441,15 @@ export async function executeTool(
     return { content: [{ type: "text", text: JSON.stringify(data) }] };
   } catch (error) {
     log({ ...actor, tool: name, args: summarizeArgs(parsed.data), ok: false });
+    if (error instanceof AuditNotRecorded) {
+      return {
+        isError: true,
+        content: [{
+          type: "text",
+          text: JSON.stringify({ message: error.message, saved: error.saved, audit: { recorded: false } }),
+        }],
+      };
+    }
     return errorResult(error instanceof Error ? error.message : "Tool failed.");
   }
 }
@@ -447,6 +491,41 @@ function callerFields(fields: object, allowed: readonly string[]): Record<string
     if (source[key] !== undefined) body[key] = source[key];
   }
   return body;
+}
+
+async function withAudit(
+  saved: Record<string, unknown>,
+  append: () => Promise<void>,
+  audit: { table: string; event_type?: string; action?: string },
+): Promise<Record<string, unknown>> {
+  try {
+    await append();
+  } catch (error) {
+    throw new AuditNotRecorded(saved, error);
+  }
+  return { ...saved, audit: { recorded: true, ...audit } };
+}
+
+async function readOne(
+  db: UserDb,
+  table: "edoc_documents" | "routing_documents",
+  select: string,
+  filters: Record<string, string>,
+): Promise<Record<string, unknown> | null> {
+  const rows = await db.select({ table, select, filters, limit: 1, offset: 0 });
+  return rows[0] ?? null;
+}
+
+function ordinaryFields(body: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of keys) {
+    if (body[key] !== undefined) out[key] = body[key];
+  }
+  return out;
+}
+
+function textValue(value: unknown): string {
+  return typeof value === "string" ? value : "";
 }
 
 async function resolveOwner(db: UserDb): Promise<{ profileId: string; organizationId: string }> {

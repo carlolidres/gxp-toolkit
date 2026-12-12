@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
-import { ALLOWED_TABLES, assertAllowedTable, assertAuthTokenRequest, assertRestRead, assertRestWrite } from "../src/access.ts";
+import { ALLOWED_TABLES, assertAllowedTable, assertAuditAppend, assertAuthTokenRequest, assertRestRead, assertRestWrite } from "../src/access.ts";
+import { edocAuditBody } from "../src/audit.ts";
 import { assertWriteBody } from "../src/fields.ts";
 import { createReadDb, restGet, signInWithPassword } from "../src/supabase.ts";
 
@@ -9,11 +10,14 @@ const ROOT = new URL("../src/", import.meta.url);
 const BLOCKED = /paymongo|paddle_|signature_data_url|avatar_data_url|service_role|SERVICE_ROLE|edoc_billing|edoc_subscription|billing_reference|\bsignatories\b/i;
 
 describe("database access", () => {
-  test("source never deletes, calls database functions, or reads secrets", async () => {
+  test("source never deletes or opens a workflow function", async () => {
     const files = (await readdir(ROOT)).filter((name) => name.endsWith(".ts"));
     assert.ok(files.length > 0);
+    const rpcs: string[] = [];
     for (const name of files) {
       const source = (await readFile(new URL(name, ROOT), "utf8")).replaceAll("OAUTH_KV.delete", "OAUTH_KV.drop");
+      rpcs.push(...source.match(/\/rest\/v1\/rpc\/[A-Za-z0-9_]+/g) ?? []);
+      assert.doesNotMatch(source, /edoc_advance_route|edoc_start_route|edoc_return_document|edoc_admin_delete/);
       assert.doesNotMatch(source, /\.(upsert|delete|rpc)\s*\(/);
       assert.doesNotMatch(source, /service_role|SERVICE_ROLE|@supabase\/supabase-js/i);
       assert.doesNotMatch(source, /method:\s*"(PUT|DELETE)"/);
@@ -33,8 +37,9 @@ describe("database access", () => {
         assert.doesNotMatch(source, /method:\s*"PATCH"/);
       }
     }
+    assert.deepEqual([...new Set(rpcs)], ["/rest/v1/rpc/edoc_create_audit_event"]);
     const supabase = await readFile(new URL("supabase.ts", ROOT), "utf8");
-    assert.equal(supabase.match(/method:\s*"POST"/g)?.length, 2);
+    assert.equal(supabase.match(/method:\s*"POST"/g)?.length, 3);
     assert.equal(supabase.match(/method:\s*"PATCH"/g)?.length, 1);
     assert.match(supabase, /assertAuthTokenRequest/);
     assert.match(supabase, /assertRestWrite/);
@@ -56,6 +61,28 @@ describe("database access", () => {
     assert.throws(() => assertRestWrite("POST", "/rest/v1/audit_events"));
     assert.throws(() => assertRestWrite("PATCH", "/rest/v1/edoc_audit_events"));
     assert.throws(() => assertRestWrite("POST", "/rest/v1/rpc/edoc_advance_route"));
+    assert.throws(() => assertRestWrite("PATCH", "/rest/v1/audit_events"));
+    assert.throws(() => assertRestWrite("DELETE", "/rest/v1/audit_events"));
+    assert.throws(() => assertRestWrite("DELETE", "/rest/v1/edoc_audit_events"));
+    assert.throws(() => assertAuditAppend("PATCH", "/rest/v1/audit_events"));
+    assert.throws(() => assertAuditAppend("DELETE", "/rest/v1/rpc/edoc_create_audit_event"));
+    assert.throws(() => assertAuditAppend("POST", "/rest/v1/rpc/edoc_advance_route"));
+    assert.throws(() => edocAuditBody({
+      organizationId: "44444444-4444-4444-8444-444444444444",
+      eventType: "approve_completed",
+      documentId: "22222222-2222-4222-8222-222222222222",
+      reason: "no",
+      previous: null,
+      next: { title: "A" },
+    }));
+    assert.throws(() => edocAuditBody({
+      organizationId: "44444444-4444-4444-8444-444444444444",
+      eventType: "document_updated",
+      documentId: "22222222-2222-4222-8222-222222222222",
+      reason: "no",
+      previous: null,
+      next: { status: "completed" },
+    }));
     assert.throws(() => assertWriteBody("edoc_documents", "insert", {
       title: "A",
       document_number: "N",
@@ -87,6 +114,8 @@ describe("database access", () => {
       if (href.includes("/auth/v1/user")) {
         return json({ id: "11111111-1111-4111-8111-111111111111", email: "ada@example.com" });
       }
+      if (href.includes("/rpc/edoc_create_audit_event")) return json("event-1");
+      if (href.includes("/rest/v1/audit_events")) return json([{ id: "audit-1" }]);
       return json([{ routing_tracker: "API8" }]);
     }) as typeof fetch;
 
@@ -126,11 +155,33 @@ describe("database access", () => {
         filters: { id: "eq.22222222-2222-4222-8222-222222222222" },
         body: { title: "A", status: "completed", updated_at: "2026-12-08T00:00:00.000Z" },
       }));
+      await db.appendValidationAudit({
+        userEmail: "ada@example.com",
+        routingTracker: "API8",
+        docTracer: "DT-1",
+        details: "Remarks was set to \"ok\". Updated by ada@example.com.",
+      });
+      await db.appendEdocAudit({
+        organizationId: "44444444-4444-4444-8444-444444444444",
+        eventType: "document_created",
+        documentId: "22222222-2222-4222-8222-222222222222",
+        reason: "Title was set to \"A\". Updated by ada@example.com.",
+        previous: null,
+        next: { title: "A" },
+      });
+      await assert.rejects(async () => db.appendEdocAudit({
+        organizationId: "44444444-4444-4444-8444-444444444444",
+        eventType: "document_updated",
+        documentId: "22222222-2222-4222-8222-222222222222",
+        reason: "no",
+        previous: null,
+        next: { status: "completed" },
+      }));
     } finally {
       globalThis.fetch = original;
     }
 
-    assert.deepEqual(seen.map((call) => call.method), ["GET", "POST", "GET", "POST", "PATCH"]);
+    assert.deepEqual(seen.map((call) => call.method), ["GET", "POST", "GET", "POST", "PATCH", "POST", "POST"]);
     const paths = seen.map((call) => new URL(call.href).pathname);
     assert.deepEqual(paths, [
       "/rest/v1/routing_documents",
@@ -138,8 +189,10 @@ describe("database access", () => {
       "/auth/v1/user",
       "/rest/v1/edoc_documents",
       "/rest/v1/routing_documents",
+      "/rest/v1/audit_events",
+      "/rest/v1/rpc/edoc_create_audit_event",
     ]);
-    assert.equal(paths.some((path) => path.includes("/rpc")), false);
+    assert.deepEqual(paths.filter((path) => path.includes("/rpc")), ["/rest/v1/rpc/edoc_create_audit_event"]);
     assert.equal(seen.some((call) => call.method === "DELETE" || call.href.includes("service_role")), false);
     const writes = seen.slice(3);
     for (const call of writes) {

@@ -44,7 +44,7 @@ export function consentPage(details: ConsentDescription, handle: string): string
     <h1>Allow ${escapeHtml(details.clientName)} limited access to GxP Toolkit?</h1>
     <p>${origin} Access will be sent to <strong>${escapeHtml(details.redirectHost)}</strong>.</p>
     ${loopback}
-    <p>The app can list and search eDoc documents, validation routing records, and APQR schedule rows. It can add draft eDoc metadata and update ordinary fields on documents and validation records this account can already change. It cannot delete, approve, sign, reject, close, or change routing, permissions, or audit history. It does not receive signatures, files, billing, or payment data.</p>
+    <p>The app can list and search eDoc documents, validation routing records, and APQR schedule rows. It can add draft eDoc metadata and update ordinary fields on documents and validation records this account can already change. Each saved change adds a new audit record for that user. It cannot delete, approve, sign, reject, close, or change routing or permissions. It cannot edit or delete an existing audit record. It does not receive signatures, files, billing, or payment data.</p>
     <form method="post">
       <input type="hidden" name="handle" value="${escapeHtml(handle)}">
       <button name="decision" value="approve" type="submit">Allow read and limited edits</button>
