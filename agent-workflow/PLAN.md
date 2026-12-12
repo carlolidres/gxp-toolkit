@@ -2,6 +2,12 @@
 
 Last Updated: `2026-12-12`
 
+## APQR 2027 schedule sync follow-up
+
+Objective: last day of a drafting month, one update when a stored product code splits to the same set, n8n header-by-name with Month plus Year and a footer stop, and a test that documents coverage-end update versus `completed_coverage_change` versus no change. No new SQL. Completed, historical, and app-managed rows stay untouched. Synthetic data only.
+
+Files: `mcp-server/src/apqrSync.ts`, `mcp-server/test/apqr-sync.test.ts`, `docs/apqr-schedule-sync/`.
+
 ## APQR 2027 schedule sync
 
 Objective: add a previewed, audited sync from posted sheet rows into `apqr_scheduler_entries` through the existing MCP worker. Acceptance: dry-run and apply tools, a run log and review flags, no deletes, no client creation, no changes to completed rows, synthetic tests only, migration file not applied.

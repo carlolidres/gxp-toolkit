@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { describe, test } from "node:test";
+import { shapeScheduleRows } from "../../docs/apqr-schedule-sync/shapeSheetRows.mjs";
 import {
   CYCLE_END_FROM,
   CYCLE_END_TO,
@@ -204,6 +205,211 @@ describe("APQR schedule sync planner", () => {
     assert.doesNotMatch(executableSql(optional), /CREATE POLICY/i);
     assert.match(DATA_SUBMISSION_PREFIX, /Data Submission to Validation/);
   });
+
+  test("stores the last day of a drafting month in preview and on the update action", async () => {
+    const inserted = await planApqrSync(input([{
+      ...BASE_ROW,
+      "Drafting Month/APQR Generation Date": "Feb 2027",
+    }]), emptyContext());
+    const insert = inserted.actions.find((action) => action.op === "insert");
+    assert.equal(insert?.op === "insert" ? insert.apqr_generation_date : "", "2027-02-28");
+    const assumed = inserted.warnings.find((warning) => warning.code === "generation_day_assumed");
+    assert.match(assumed?.message ?? "", /last day/);
+
+    const leap = await planApqrSync(input([{
+      ...BASE_ROW,
+      "Drafting Month/APQR Generation Date": "February 2028",
+    }]), emptyContext());
+    const leapInsert = leap.actions.find((action) => action.op === "insert");
+    assert.equal(leapInsert?.op === "insert" ? leapInsert.apqr_generation_date : "", "2028-02-29");
+
+    const numeric = await planApqrSync(input([{
+      ...BASE_ROW,
+      "Drafting Month/APQR Generation Date": "2 2027",
+    }]), emptyContext());
+    const numericInsert = numeric.actions.find((action) => action.op === "insert");
+    assert.equal(numericInsert?.op === "insert" ? numericInsert.apqr_generation_date : "", "2027-02-28");
+
+    const explicit = await planApqrSync(input([{
+      ...BASE_ROW,
+      "Drafting Month/APQR Generation Date": "15 Feb 2027",
+    }]), emptyContext());
+    const explicitInsert = explicit.actions.find((action) => action.op === "insert");
+    assert.equal(explicitInsert?.op === "insert" ? explicitInsert.apqr_generation_date : "", "2027-02-15");
+    assert.equal(explicit.warnings.some((warning) => warning.code === "generation_day_assumed"), false);
+
+    const existing = entry({
+      apqr_generation_date: "2027-02-01",
+      apqr_generation_adjustment_reason: SYNC_ADJUSTMENT_REASON,
+    });
+    const updated = await planApqrSync(input([{
+      ...BASE_ROW,
+      "Drafting Month/APQR Generation Date": "Feb 2027",
+    }]), context([existing]));
+    assert.equal(updated.counts.insert, 0);
+    assert.equal(updated.counts.update, 1);
+    const update = updated.actions.find((action) => action.op === "update");
+    assert.equal(update?.op === "update" ? update.fields.apqr_generation_date : "", "2027-02-28");
+
+    const completed = entry({
+      apqr_generation_date: "2027-02-01",
+      report_status: "Client Approved",
+    });
+    const held = await planApqrSync(input([{
+      ...BASE_ROW,
+      "Drafting Month/APQR Generation Date": "Feb 2027",
+    }]), context([completed]));
+    assert.equal(held.counts.update, 0);
+    assert.equal(held.counts.insert, 0);
+    assert.equal(held.actions.some((action) => action.op === "flag" && action.reason === "completed_record"), true);
+    assert.equal(held.warnings.some((warning) => warning.code === "generation_day_assumed"), true);
+  });
+
+  test("updates one existing row when its product code splits to the same set", async () => {
+    const combined = entry({
+      id: "entry-combined",
+      product_code: "SYN2/SYN1",
+      product_name: "Previous Name",
+    });
+    const plan = await planApqrSync(input([{
+      ...BASE_ROW,
+      "Product Code": "SYN1, SYN2",
+    }]), context([combined]));
+    assert.equal(plan.counts.insert, 0);
+    assert.equal(plan.counts.update, 1);
+    const update = plan.actions.find((action) => action.op === "update");
+    assert.equal(update?.op === "update" ? update.id : "", combined.id);
+    assert.equal(update?.op === "update" ? update.product_code : "", "SYN2/SYN1");
+    assert.equal(update?.op === "update" ? update.fields.product_name : "", "Synthetic Tablet");
+    assert.equal(update?.op === "update" ? "product_code" in update.fields : true, false);
+
+    const same = await planApqrSync(input([{
+      ...BASE_ROW,
+      "Product Code": "syn1 / syn2",
+      "Data Submission to Validation": "",
+    }]), context([entry({
+      product_code: "SYN1/SYN2",
+      commitment_schedule_adjustment_reason: SYNC_ADJUSTMENT_REASON,
+      stability_pull_out_adjustment_reason: SYNC_ADJUSTMENT_REASON,
+      apqr_generation_adjustment_reason: SYNC_ADJUSTMENT_REASON,
+    })]));
+    assert.equal(same.counts.insert, 0);
+    assert.equal(same.counts.update, 0);
+    assert.equal(same.counts.unchanged, 1);
+
+    const otherCoverage = await planApqrSync(input([{
+      ...BASE_ROW,
+      "Product Code": "SYN1, SYN2",
+      "Review Coverage": "01 01 2027 to 31 10 2027",
+      "No. of Months Reviewed": "10",
+    }]), context([combined]));
+    assert.equal(otherCoverage.counts.insert, 2);
+    assert.equal(otherCoverage.actions.some((action) => action.op === "flag" && action.reason === "missing_from_sheet"), true);
+
+    const done = entry({
+      product_code: "SYN1 and SYN2",
+      product_name: "Previous Name",
+      report_status: "Client Approved",
+    });
+    const held = await planApqrSync(input([{
+      ...BASE_ROW,
+      "Product Code": "SYN2; SYN1",
+    }]), context([done]));
+    assert.equal(held.counts.insert, 0);
+    assert.equal(held.counts.update, 0);
+    assert.equal(held.actions.some((action) => action.op === "flag" && action.reason === "completed_record"), true);
+
+    const first = entry({ id: "entry-a", apqr_id: "APQR-2026-0001", product_code: "SYN1/SYN2" });
+    const second = entry({ id: "entry-b", apqr_id: "APQR-2026-0002", product_code: "SYN1 and SYN2" });
+    const ambiguous = await planApqrSync(input([{
+      ...BASE_ROW,
+      "Product Code": "SYN1, SYN2",
+    }]), context([first, second]));
+    assert.equal(ambiguous.counts.insert, 0);
+    assert.equal(ambiguous.actions.some((action) => action.op === "flag" && action.reason === "ambiguous_combined_code"), true);
+  });
+
+  test("a coverage difference updates, flags, or leaves the unique key alone", async () => {
+    // Unique key: client_id + product_code + review_coverage_start + review_coverage_end.
+    // A different end is not an exact match. The full-year row is updated in place
+    // only when it is active and not completed, so the key moves with that id.
+    // A completed row is flagged and keeps its key. A row whose key already equals
+    // the sheet is unchanged. If another row already holds the destination key,
+    // the sheet binds to that row and the full-year row is not updated.
+    const sheet = (code: string, name: string) => ({
+      ...BASE_ROW,
+      "Product Code": code,
+      "Product Name": name,
+      "Review Coverage": "01 11 2026 to 31 08 2027",
+      "No. of Months Reviewed": "10",
+      "Data Submission to Validation": "",
+    });
+    const aligned = {
+      commitment_schedule_adjustment_reason: SYNC_ADJUSTMENT_REASON,
+      stability_pull_out_adjustment_reason: SYNC_ADJUSTMENT_REASON,
+      apqr_generation_adjustment_reason: SYNC_ADJUSTMENT_REASON,
+      review_coverage_adjustment_reason: SYNC_ADJUSTMENT_REASON,
+      review_coverage_start: "2026-11-01",
+      review_coverage_end: "2027-08-31",
+    };
+    const planned = entry({
+      id: "entry-planned",
+      apqr_id: "APQR-2026-0001",
+      product_code: "SYN1",
+      commitment_schedule_status: "Planned",
+    });
+    const completed = entry({
+      id: "entry-done",
+      apqr_id: "APQR-2026-0002",
+      product_code: "SYN2",
+      product_name: "Synthetic Capsule",
+      commitment_schedule_status: "Planned",
+      date_client_signed: "2027-03-01",
+    });
+    const exact = entry({
+      id: "entry-exact",
+      apqr_id: "APQR-2026-0003",
+      product_code: "SYN3",
+      product_name: "Synthetic Cream",
+      ...aligned,
+    });
+    const fullYear = entry({
+      id: "entry-full",
+      apqr_id: "APQR-2026-0004",
+      product_code: "SYN4",
+      product_name: "Synthetic Lotion",
+      commitment_schedule_status: "Planned",
+    });
+    const alreadyShort = entry({
+      id: "entry-short",
+      apqr_id: "APQR-2026-0005",
+      product_code: "SYN4",
+      product_name: "Synthetic Lotion",
+      ...aligned,
+    });
+    const plan = await planApqrSync(input([
+      sheet("SYN1", "Synthetic Tablet"),
+      sheet("SYN2", "Synthetic Capsule"),
+      sheet("SYN3", "Synthetic Cream"),
+      sheet("SYN4", "Synthetic Lotion"),
+    ]), context([planned, completed, exact, fullYear, alreadyShort]));
+
+    assert.equal(plan.counts.insert, 0);
+    assert.equal(plan.counts.update, 1);
+    assert.equal(plan.counts.unchanged, 2);
+    const update = plan.actions.find((action) => action.op === "update");
+    assert.equal(update?.op === "update" ? update.id : "", planned.id);
+    assert.equal(update?.op === "update" ? update.fields.review_coverage_end : "", "2027-08-31");
+    assert.equal(update?.op === "update" ? update.fields.review_coverage_start : "", undefined);
+    assert.match(update?.op === "update" ? update.entry_key : "", /SYN1\|2026-11-01\|2027-08-31/);
+
+    const flagged = plan.actions.find((action) => action.op === "flag" && action.reason === "completed_coverage_change");
+    assert.match(flagged?.op === "flag" ? flagged.entry_key : "", /SYN2\|2026-11-01\|2027-10-31/);
+    assert.equal(plan.diffs.some((diff) => diff.outcome === "unchanged" && diff.entry_key.includes("SYN3")), true);
+    assert.equal(plan.actions.some((action) => action.op === "update" && action.id === fullYear.id), false);
+    assert.equal(plan.actions.some((action) => action.op === "flag" && action.reason === "missing_from_sheet" && action.entry_key.includes("SYN4|2026-11-01|2027-10-31")), true);
+    assert.equal(plan.diffs.some((diff) => diff.outcome === "unchanged" && diff.entry_key.includes("SYN4|2026-11-01|2027-08-31")), true);
+  });
 });
 
 describe("APQR schedule sync tools", () => {
@@ -267,6 +473,81 @@ describe("APQR schedule sync tools", () => {
     const listed = await executeTool("list_apqr_sync_flags", {}, state.db, ACTOR, () => undefined, false);
     assert.equal(listed.isError, undefined);
     assert.match(textOf(listed), /missing_from_sheet/);
+  });
+});
+
+describe("APQR n8n sheet shaper", () => {
+  test("reads the header by name, joins month and year, and stops at the footer", () => {
+    const shaped = shapeScheduleRows([
+      { json: { row_number: 1, Title: "2027 Schedule", col_1: "", col_2: "", col_3: "", col_4: "", col_5: "" } },
+      { json: { row_number: 2, Title: "Client", col_1: "Product Name", col_2: "Product Code", col_3: "Review Coverage", col_4: "Month", col_5: "Year" } },
+      { json: { row_number: 3, Title: "Synthetic Client", col_1: "Synthetic Tablet", col_2: "SYN1, SYN2", col_3: "01 11 2026 to 31 10 2027", col_4: "Feb", col_5: 2027 } },
+      { json: { row_number: 5, Title: "", col_1: "Notes stay off the sync", col_2: "", col_3: "", col_4: "", col_5: "" } },
+      { json: { row_number: 6, Title: "Synthetic Client", col_1: "Synthetic Capsule", col_2: "SYN9", col_3: "01 11 2026 to 31 10 2027", col_4: "Mar", col_5: "2027" } },
+    ]);
+    assert.equal(shaped.header_rows, 2);
+    assert.equal(shaped.rows.length, 1);
+    assert.equal(shaped.rows[0]?.row_number, 3);
+    assert.equal(shaped.rows[0]?.["Product Code"], "SYN1, SYN2");
+    assert.equal(shaped.rows[0]?.["Drafting Month/APQR Generation Date"], "Feb 2027");
+    assert.equal("Month" in (shaped.rows[0] ?? {}), false);
+    assert.equal(shaped.rows.some((row) => row["Product Code"] === "SYN9"), false);
+
+    const named = shapeScheduleRows([
+      { json: { row_number: 2, Client: "Client", "Product Name": "Product Name", "Product Code": "Product Code", Month: "Month", Year: "Year" } },
+      { json: { row_number: 3, Client: "Synthetic Client", "Product Name": "Synthetic Tablet", "Product Code": "SYN1", Month: "February", Year: "2028" } },
+    ]);
+    assert.equal(named.header_rows, 2);
+    assert.equal(named.rows.length, 1);
+    assert.equal(named.rows[0]?.["Drafting Month/APQR Generation Date"], "Feb 2028");
+
+    const direct = shapeScheduleRows([
+      { json: { row_number: 4, Client: "Synthetic Client", "Product Code": "SYN3", Month: "Dec", Year: "2026" } },
+    ]);
+    assert.equal(direct.header_rows, 3);
+    assert.equal(direct.rows[0]?.["Drafting Month/APQR Generation Date"], "Dec 2026");
+
+    const drafting = shapeScheduleRows([
+      { json: { row_number: 3, Client: "Synthetic Client", "Product Code": "SYN1", "Drafting Month": "Feb", Year: "2027" } },
+    ]);
+    assert.equal(drafting.rows[0]?.["Drafting Month"], "Feb 2027");
+    assert.equal("Year" in (drafting.rows[0] ?? {}), false);
+    assert.equal("Drafting Month/APQR Generation Date" in (drafting.rows[0] ?? {}), false);
+  });
+
+  test("the import keeps preview weekly and apply manual, and embeds the shaper", async () => {
+    const source = await readFile(new URL("../../docs/apqr-schedule-sync/shapeSheetRows.mjs", import.meta.url), "utf8");
+    const embedded = source.replace(/^export /m, "").trim();
+    const workflow = JSON.parse(await readFile(new URL("../../docs/apqr-schedule-sync/n8n-apqr-schedule-sync.json", import.meta.url), "utf8"));
+    const preview = workflow.nodes.find((node) => node.name === "Build preview payload");
+    const apply = workflow.nodes.find((node) => node.name === "Build apply payload");
+    assert.equal(preview.parameters.jsCode.includes(embedded), true);
+    assert.equal(apply.parameters.jsCode.includes(embedded), true);
+    assert.match(apply.parameters.jsCode, /PASTE_PREVIEW_RUN_ID/);
+    assert.match(apply.parameters.jsCode, /confirm !== true/);
+    assert.equal(workflow.nodes.find((node) => node.name === "Weekly preview").disabled, true);
+
+    for (const name of ["Read 2027 Sched", "Read sheet again"]) {
+      const node = workflow.nodes.find((item) => item.name === name);
+      const location = node.parameters.options.dataLocationOnSheet.values;
+      assert.equal(location.rangeDefinition, "specifyRange");
+      assert.equal(location.headerRow, 1);
+      assert.equal(location.firstDataRow, 1);
+      assert.equal(node.parameters.options.headerRow, undefined);
+      assert.equal(node.parameters.options.outputFormatting.values.general, "FORMATTED_VALUE");
+      assert.equal(node.parameters.options.outputFormatting.values.date, "FORMATTED_STRING");
+    }
+
+    const seen = new Set();
+    const walk = (node) => {
+      if (seen.has(node)) return;
+      seen.add(node);
+      for (const link of workflow.connections[node]?.main?.[0] ?? []) walk(link.node);
+    };
+    walk("Weekly preview");
+    assert.equal(seen.has("MCP preview"), true);
+    assert.equal(seen.has("MCP apply"), false);
+    assert.equal(seen.has("Apply after approval"), false);
   });
 });
 

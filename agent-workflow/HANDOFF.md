@@ -2,6 +2,18 @@
 
 Last Updated: `2026-12-12`
 
+## APQR schedule sync follow-up (2026-12-12)
+
+Follow-up to the sync merged as `ada6b4f`. Drafting month `Mon YYYY` is stored as the last day of that month, including 29 February in a leap year, and the preview still warns `generation_day_assumed`. Preview and apply both use `planApqrSync`. A sheet cell whose split code set equals one existing row for the same client and the same coverage updates that row and does not insert. The stored product code is kept, because the apply function rejects a product-code change. A shorter coverage updates an active, not-completed full-year row in place. A completed row (`Client Approved`, or `date_client_signed`) is `completed_coverage_change` and keeps its unique key. An exact key is unchanged. If another row already has the destination key, the sheet binds to that row and the old full-year row is flagged `missing_from_sheet`, not updated or deleted. The n8n import finds the header by name, joins Month and Year, and stops when a row has no client and no product code. The weekly path is still preview only. No new migration. The merged migration was not edited. The worker needs a redeploy before the date and combined-code rules run in production. Re-import the n8n workflow for the sheet shaping.
+
+| Check | Result |
+|---|---|
+| MCP `npm run lint`, `npm run typecheck`, `npm test`, `npm run build` (wrangler dry-run) | PASS. 39 tests. Dry-run did not deploy |
+| App `npm run lint` | PASS (0 errors, 26 warnings) |
+| App `npm run type-check` | PASS |
+| App `npm run test` | PASS (78 files, 364 tests) |
+| App `npm run build` | PASS |
+
 ## APQR 2027 schedule sync (not applied, not deployed)
 
 Preview, apply, and list tools are on the MCP worker. The sheet rows are posted as JSON. `scheduler_remarks` already exists, so Data Submission to Validation is merged into that JSON list. The migration file is `supabase/migrations/20261212000000_apqr_schedule_sync.sql`. It was not applied. The optional completed-record policy was not created. No service-role key. No production deploy.
